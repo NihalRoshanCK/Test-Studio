@@ -107,7 +107,7 @@ async function rerun() {
 			<div class="min-h-0 overflow-auto bg-sunk/60 p-6">
 				<p v-if="run.status !== 'Error' && (run.error || '').includes('Not saved:')" class="mb-4 rounded-md bg-panel p-3 text-xs text-warn ring-1 ring-warn/30">{{ run.error.slice(run.error.indexOf('Not saved:')) }}</p>
 				<pre v-if="run.status === 'Error' && run.error" class="mb-4 max-h-60 overflow-auto rounded-md bg-panel p-4 font-mono text-xs text-fail ring-1 ring-fail/20">{{ run.error }}</pre>
-				<figure v-if="showVideo && run.video" class="mx-auto max-w-4xl">
+				<figure v-if="showVideo && run.video" class="mx-auto max-w-6xl">
 					<video ref="player" :src="run.video" controls autoplay class="w-full rounded-md bg-black shadow-pop ring-1 ring-line" :aria-label="`Video of ${run.name}`" />
 					<figcaption class="mt-2 text-xs text-muted">The whole run, as the browser saw it. <a :href="run.video" download class="text-brand hover:underline">Download</a></figcaption>
 				</figure>

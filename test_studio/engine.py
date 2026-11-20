@@ -525,6 +525,8 @@ def _heal(page, step, variables, base_url, default_timeout):
 
 
 # Presentation mode: a run someone will watch on video. Slower actions, a caption bar, the element outlined.
+# The caption sits like a subtitle, above the bottom edge: a player draws its controls there, and the top holds
+# the page title and filters a viewer needs.
 PRESENT_SLOW_MO_MS, PRESENT_PAUSE_MS = 400, 2500  # long enough to read a two-line caption
 OUTLINED = {"click", "dblclick", "fill", "type", "select", "check", "uncheck", "hover", "upload"}
 ASSERT_OUTLINED = {"assert_visible", "assert_text", "assert_value", "assert_count", "wait_for", "store_text"}
@@ -535,8 +537,8 @@ CAPTION_JS = r"""
 	let bar = document.getElementById('ts-caption');
 	if (!bar) {
 		const css = document.createElement('style');
-		css.textContent = '#ts-caption{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;pointer-events:none;display:flex;flex-direction:column;'
-			+ 'background:rgba(17,24,39,.92);color:#fff;font:15px/1.45 system-ui,sans-serif;padding:10px 18px}'
+		css.textContent = '#ts-caption{position:fixed;left:24px;right:24px;bottom:12vh;border-radius:8px;z-index:2147483647;pointer-events:none;display:flex;flex-direction:column;'
+			+ 'background:rgba(17,24,39,.92);color:#fff;font:clamp(15px,1.3vw,28px)/1.4 system-ui,sans-serif;padding:.6em 1em}'
 			+ '#ts-caption::before{content:attr(data-title);display:block;font-weight:700;color:#fbbf24}'
 			+ '#ts-caption::after{content:attr(data-line) "\\A" attr(data-note);white-space:pre-line}'
 			+ '#ts-result{order:2}#ts-result:not([data-text=""])::before{content:attr(data-text);display:block;margin-top:4px;font-weight:600;white-space:pre-line}'

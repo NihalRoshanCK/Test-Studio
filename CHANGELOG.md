@@ -9,7 +9,8 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 - Clicking a step in a run's timeline moves the video to that step (runs recorded from now on).
 - Presentation mode shows each step's result in the caption: what a check found (a count, a text, a value), or
   why it failed, in green, amber or red. Every match of a check is outlined, and clicks are marked with a ring,
-  so a video makes sense without knowing the test.
+  so a video makes sense without knowing the test. The caption sits like a subtitle, clear of the player's
+  controls, and scales with the page width.
 
 ### Added
 - **Presentation mode** for suites that record video: actions run slower, a caption bar names the test, the step and
