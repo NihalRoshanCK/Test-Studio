@@ -608,6 +608,7 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 		if session:
 			ctx.add_cookies([{"name": "sid", "value": session["sid"], "url": resolve_url(settings.get("base_url"), "/")}])
 		page = ctx.new_page()
+		video_t0 = time.monotonic()  # the page's video starts with the page
 		stop, skip_row = False, None  # a failed data row skips the rest of that row only
 		default_timeout = settings.get("default_timeout_ms") or 10000
 		try:
@@ -631,6 +632,8 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					on_step({**result, "status": "Skipped", "duration_ms": 0, "error": f"Running as {session['user']}"}, None)
 					continue
 				t0, shot = time.monotonic(), None
+				if video_dir:
+					result["video_at_ms"] = int((t0 - video_t0) * 1000)  # where this step starts in the video
 				timeout = step_timeout(step, default_timeout)
 				if present:
 					shown_step = {**step, "selector": result["target"], "value": result.get("value", "")}

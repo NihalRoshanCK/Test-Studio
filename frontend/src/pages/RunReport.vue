@@ -15,6 +15,13 @@ const run = ref(null);
 const selected = ref(null);
 const live = ref(null); // latest frame while the run is in progress
 const showVideo = ref(!!route.query.video); // the Runs list's video link opens straight on the player
+const player = ref(null);
+// picking a step in the timeline moves the video to where that step starts (runs recorded with step times)
+function seek() {
+	const at = step.value?.video_at_ms;
+	if (player.value && at != null) player.value.currentTime = at / 1000;
+}
+function pick(no) { selected.value = String(no); seek(); }  // seek even when the step was already selected
 let seq = 0;
 let timer = null;
 
@@ -78,13 +85,13 @@ async function rerun() {
 				<span v-for="[k, n] in counts" :key="k" class="ml-3"><span class="font-medium tabular-nums" :class="{ 'text-pass': k === 'Passed' && n, 'text-fail': k === 'Failed' && n, 'text-warn': k === 'Known Issue' && n }">{{ n }}</span> {{ k.toLowerCase() }}</span>
 			</p>
 		</header>
-		<RunRibbon :results="run.steps" :total="0" :selected="selected" @select="selected = $event" />
+		<RunRibbon :results="run.steps" :total="0" :selected="selected" @select="pick($event)" />
 		<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(340px,440px)_1fr]">
 			<ol class="min-h-0 overflow-y-auto border-r border-line bg-panel py-2" aria-label="Steps">
 				<li v-for="(s, i) in run.steps" :key="s.step_no">
 					<p v-if="s.group && s.group !== run.steps[i - 1]?.group" class="px-5 pb-1 pt-3 text-xs font-semibold text-muted">{{ s.group }}</p>
 					<button class="flex w-full items-start gap-3 px-5 py-2 text-left transition-colors"
-						:class="selected === String(s.step_no) ? 'bg-brand/[0.08]' : 'hover:bg-sunk/60'" :aria-current="selected === String(s.step_no)" @click="selected = String(s.step_no)">
+						:class="selected === String(s.step_no) ? 'bg-brand/[0.08]' : 'hover:bg-sunk/60'" :aria-current="selected === String(s.step_no)" @click="pick(s.step_no)">
 						<span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" :class="s.status === 'Passed' ? 'bg-pass' : s.status === 'Failed' ? 'bg-fail' : s.status === 'Known Issue' ? 'bg-warn' : 'bg-line'" />
 						<span class="w-8 shrink-0 font-mono text-xs leading-6 text-faint">{{ s.step_no }}</span>
 						<span class="min-w-0 flex-1">
@@ -101,7 +108,7 @@ async function rerun() {
 				<p v-if="run.status !== 'Error' && (run.error || '').includes('Not saved:')" class="mb-4 rounded-md bg-panel p-3 text-xs text-warn ring-1 ring-warn/30">{{ run.error.slice(run.error.indexOf('Not saved:')) }}</p>
 				<pre v-if="run.status === 'Error' && run.error" class="mb-4 max-h-60 overflow-auto rounded-md bg-panel p-4 font-mono text-xs text-fail ring-1 ring-fail/20">{{ run.error }}</pre>
 				<figure v-if="showVideo && run.video" class="mx-auto max-w-4xl">
-					<video :src="run.video" controls autoplay class="w-full rounded-md bg-black shadow-pop ring-1 ring-line" :aria-label="`Video of ${run.name}`" />
+					<video ref="player" :src="run.video" controls autoplay class="w-full rounded-md bg-black shadow-pop ring-1 ring-line" :aria-label="`Video of ${run.name}`" />
 					<figcaption class="mt-2 text-xs text-muted">The whole run, as the browser saw it. <a :href="run.video" download class="text-brand hover:underline">Download</a></figcaption>
 				</figure>
 				<figure v-else-if="live" class="mx-auto max-w-4xl">
