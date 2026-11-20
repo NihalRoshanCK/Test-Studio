@@ -9,7 +9,7 @@ import { api } from "../api";
 import { toast, toastError } from "../toast";
 import { ago } from "../format";
 
-// One page for both lists, like QCS Flow's Flows: title, what it is for, filters, a bordered table.
+// One page for both lists: title, what it is for, filters, a bordered table.
 const route = useRoute();
 const router = useRouter();
 const isSnippets = computed(() => route.name === "snippets");
@@ -80,7 +80,7 @@ async function editSuite() {
 			</div>
 		</div>
 
-		<!-- status strip, like QCS Flow's Runs -->
+		<!-- status strip -->
 		<div v-if="!isSnippets" class="mb-4 grid grid-cols-2 overflow-hidden rounded-lg border border-line sm:grid-cols-5" role="tablist" aria-label="Filter by result">
 			<button v-for="s in strip" :key="s.k" role="tab" :aria-selected="status === s.k"
 				class="relative border-line px-4 py-3 text-left transition-colors [&:not(:first-child)]:border-l"

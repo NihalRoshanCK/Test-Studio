@@ -6,8 +6,8 @@
 @tailwind components;
 @tailwind utilities;
 
-/* QCS Flow look: Frappe's neutral greys and Inter, so Test Studio sits next to the desk and QCS Flow;
-   one accent (the QCS violet) for what is selected, active or focused; status colours only for results. */
+/* Frappe's neutral greys and Inter, so Test Studio sits next to the desk;
+   one accent (the brand violet) for what is selected, active or focused; status colours only for results. */
 :root {
 	--paper: 255 255 255; --panel: 255 255 255; --menu: 248 248 248; --sunk: 243 243 243; --line: 233 233 233;
 	--ink: 23 23 23; --muted: 102 102 102; --faint: 153 153 153;

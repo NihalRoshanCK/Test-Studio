@@ -99,7 +99,7 @@ the vocabulary, list and create suites, tests and snippets, run tests and read e
 checks, and comment on any document.
 
 ```
-AI client (Claude Code, QCS Flow, …) ──MCP──▶ test_studio_mcp.py ──Frappe REST + API key──▶ your site
+AI client (Claude Code, a workflow engine, …) ──MCP──▶ test_studio_mcp.py ──Frappe REST + API key──▶ your site
 ```
 
 - **stdio** for local clients such as Claude Code: `python mcp/test_studio_mcp.py`

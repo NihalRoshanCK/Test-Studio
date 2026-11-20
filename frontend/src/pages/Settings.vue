@@ -76,7 +76,7 @@ onMounted(load);
 						<p class="flex items-center gap-1.5 pb-2 text-sm" :class="s.mcp_status === 'running' ? 'text-pass' : 'text-warn'">
 							<component :is="s.mcp_status === 'running' ? CircleCheck : CircleAlert" class="h-4 w-4" />{{ s.mcp_status || 'unknown' }}</p>
 					</div>
-					<p class="border-t border-line px-4 py-3 text-xs text-muted">AI agents (Claude Code, QCS Flow…) use Test Studio through it. Its API key and token are on the server, in ~/.config/test-studio/mcp.env.</p>
+					<p class="border-t border-line px-4 py-3 text-xs text-muted">AI agents (Claude Code or any MCP client) use Test Studio through it. Its API key and token are on the server, in ~/.config/test-studio/mcp.env.</p>
 				</section>
 
 				<div class="flex justify-end"><button class="btn-primary" type="submit" :disabled="saving"><Save class="h-4 w-4" />Save settings</button></div>

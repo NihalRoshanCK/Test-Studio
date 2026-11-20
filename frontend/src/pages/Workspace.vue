@@ -515,7 +515,7 @@ const modeHint = {
 
 <template>
 	<div class="flex h-full flex-col bg-paper">
-		<!-- the top of every editor, as in QCS Flow: the way back, what this is, whether it is saved, the actions -->
+		<!-- the top of every editor: the way back, what this is, whether it is saved, the actions -->
 		<header v-if="doc" class="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-line bg-panel px-3 sm:px-5">
 			<div class="flex min-w-0 items-center gap-3">
 				<router-link :to="{ name: kind === 'case' ? 'tests' : 'snippets' }" class="icon-btn shrink-0" :title="`Back to ${kind === 'case' ? 'Tests' : 'Snippets'}`" :aria-label="`Back to ${kind === 'case' ? 'Tests' : 'Snippets'}`"><ArrowLeft class="h-4 w-4" /></router-link>

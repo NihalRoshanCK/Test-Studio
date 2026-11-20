@@ -10,7 +10,7 @@ $TEST_STUDIO_ENV_FILE, default ~/.config/test-studio/mcp.env):
 
 Run: python test_studio_mcp.py   (stdio transport; register it with your MCP client)
      python test_studio_mcp.py --http [--port 8765]
-        Streamable HTTP at http://127.0.0.1:<port>/mcp for MCP clients on other processes (e.g. QCS Flow agents).
+        Streamable HTTP at http://127.0.0.1:<port>/mcp for MCP clients on other processes (e.g. a workflow engine's agents).
         Needs TEST_STUDIO_MCP_TOKEN: clients send it as "Authorization: Bearer <token>".
 """
 

@@ -14,7 +14,7 @@ function toggleTheme() {
 	document.documentElement.classList.toggle("dark", dark.value);
 	try { localStorage.setItem("ts-theme", dark.value ? "dark" : "light"); } catch (e) { /* not remembered; still applies */ }
 }
-// grouped by what you come to do, like QCS Flow: watch results, build tests
+// grouped by what you come to do: watch results, build tests
 const groups = [
 	{ title: "Monitor", items: [
 		{ to: "/runs", label: "Runs", icon: Activity, match: ["runs", "run"] },

@@ -1,4 +1,4 @@
-"""The step vocabulary and step helpers shared by the MCP server and the QCS Flow agent tools (no frappe import)."""
+"""The step vocabulary and step helpers shared by the MCP server and the app (no frappe import)."""
 
 import json
 import re
