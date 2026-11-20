@@ -511,7 +511,7 @@ def list_runs(test_case=None, suite=None, status=None, limit=100):
 	runs = frappe.get_list(
 		"Test Run",
 		filters=filters,
-		fields=["name", "test_case", "suite", "status", "browser", "started_at", "duration_ms", "pipeline_run", "creation"],
+		fields=["name", "test_case", "suite", "status", "browser", "started_at", "duration_ms", "pipeline_run", "video", "creation"],
 		order_by="creation desc",
 		limit_page_length=min(int(limit), 500),
 	)

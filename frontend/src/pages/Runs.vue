@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Search, X } from "lucide-vue-next";
+import { Film, Search, X } from "lucide-vue-next";
 import StatusBadge from "../components/StatusBadge.vue";
 import { api } from "../api";
 import { toastError } from "../toast";
@@ -84,7 +84,9 @@ const counts = computed(() => Object.fromEntries(filters.map((f) => [f, f ? runs
 							tabindex="0" @click="router.push({ name: 'run', params: { name: r.name } })" @keydown.enter="router.push({ name: 'run', params: { name: r.name } })">
 							<td class="px-4 py-2.5"><StatusBadge :status="r.status" /></td>
 							<td class="px-4 py-2.5"><span class="font-medium">{{ r.title }}</span> <span class="ml-1 font-mono text-2xs text-faint">{{ r.name }}</span>
-								<span v-if="r.pipeline_run" class="ml-2 rounded bg-sunk px-1.5 py-0.5 text-2xs text-muted">pipeline</span></td>
+								<span v-if="r.pipeline_run" class="ml-2 rounded bg-sunk px-1.5 py-0.5 text-2xs text-muted">pipeline</span>
+								<button v-if="r.video" type="button" class="ml-2 inline-flex items-center gap-1 rounded bg-sunk px-1.5 py-0.5 text-2xs text-muted hover:text-brand" :aria-label="`Watch the video of ${r.name}`"
+									@click.stop="router.push({ name: 'run', params: { name: r.name }, query: { video: 1 } })" @keydown.enter.stop><Film class="h-3 w-3" />video</button></td>
 							<td class="px-4 py-2.5 text-muted max-md:hidden">{{ r.suite }}</td>
 							<td class="px-4 py-2.5 text-right tabular-nums text-muted">{{ DONE.includes(r.status) ? ms(r.duration_ms) : '—' }}</td>
 							<td class="px-4 py-2.5 text-right text-muted max-sm:hidden" :title="r.creation">{{ ago(r.creation) }}</td>

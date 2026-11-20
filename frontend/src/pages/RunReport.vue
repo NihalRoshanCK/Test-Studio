@@ -14,7 +14,7 @@ const router = useRouter();
 const run = ref(null);
 const selected = ref(null);
 const live = ref(null); // latest frame while the run is in progress
-const showVideo = ref(false);
+const showVideo = ref(!!route.query.video); // the Runs list's video link opens straight on the player
 let seq = 0;
 let timer = null;
 
