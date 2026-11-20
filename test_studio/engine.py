@@ -531,33 +531,83 @@ ASSERT_OUTLINED = {"assert_visible", "assert_text", "assert_value", "assert_coun
 # The caption's words live in data attributes drawn by CSS, so they are not page text: a step's
 # text= selector or assertion can never match the caption itself.
 CAPTION_JS = r"""
-([title, line, note]) => {
+([title, line, note, result, tone]) => {
 	let bar = document.getElementById('ts-caption');
 	if (!bar) {
 		const css = document.createElement('style');
-		css.textContent = '#ts-caption{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;pointer-events:none;'
+		css.textContent = '#ts-caption{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;pointer-events:none;display:flex;flex-direction:column;'
 			+ 'background:rgba(17,24,39,.92);color:#fff;font:15px/1.45 system-ui,sans-serif;padding:10px 18px}'
 			+ '#ts-caption::before{content:attr(data-title);display:block;font-weight:700;color:#fbbf24}'
-			+ '#ts-caption::after{content:attr(data-line) "\\A" attr(data-note);white-space:pre-line}';
+			+ '#ts-caption::after{content:attr(data-line) "\\A" attr(data-note);white-space:pre-line}'
+			+ '#ts-result{order:2}#ts-result:not([data-text=""])::before{content:attr(data-text);display:block;margin-top:4px;font-weight:600;white-space:pre-line}'
+			+ '#ts-result[data-tone=pass]{color:#4ade80}#ts-result[data-tone=fail]{color:#f87171}#ts-result[data-tone=known]{color:#fbbf24}';
 		bar = document.createElement('div');
 		bar.id = 'ts-caption';
 		bar.setAttribute('aria-hidden', 'true');
+		const res = document.createElement('div');
+		res.id = 'ts-result';
+		bar.append(res);
 		document.documentElement.append(css, bar);
 	}
+	if (bar.dataset.line !== line)  // a new step: the last step's outlines would point at the wrong thing
+		document.querySelectorAll('[data-ts-outline]').forEach(e => { e.style.outline = ''; e.removeAttribute('data-ts-outline'); });
 	Object.assign(bar.dataset, {title, line, note});
+	Object.assign(bar.querySelector('#ts-result').dataset, {text: result || '', tone: tone || ''});
 }
 """
-OUTLINE_JS = "e => { e.scrollIntoView({block: 'center'}); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '2px'; }"
+OUTLINE_JS = "e => { e.scrollIntoView({block: 'center'}); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '2px'; e.dataset.tsOutline = 1; }"
+# every match of a check, so a count or a value is visible on screen, not only the first one
+OUTLINE_ALL_JS = "es => { es.slice(0, 50).forEach(e => { e.style.outline = '2px solid #f59e0b'; e.style.outlineOffset = '1px'; e.dataset.tsOutline = 1; }); }"
+# video has no mouse pointer: a ring where the click lands, held briefly, then fading
+CLICK_JS = """e => {
+	const r = e.getBoundingClientRect(), d = document.createElement('div');
+	d.setAttribute('aria-hidden', 'true');
+	Object.assign(d.style, {position: 'fixed', left: (r.left + r.width / 2 - 14) + 'px', top: (r.top + r.height / 2 - 14) + 'px',
+		width: '28px', height: '28px', borderRadius: '50%', border: '3px solid #f59e0b', background: 'rgba(245,158,11,.35)',
+		zIndex: 2147483647, pointerEvents: 'none', transition: 'transform .5s .6s, opacity .5s .6s'});
+	document.documentElement.append(d);
+	requestAnimationFrame(() => requestAnimationFrame(() => { d.style.transform = 'scale(2.2)'; d.style.opacity = '0'; }));
+	setTimeout(() => d.remove(), 1400);
+}"""
+CLICKED = {"click", "dblclick", "check", "uncheck", "select"}
 
 
-def _present(page, title, line, note, target=None):
-	"""Draw the caption (again after a navigation) and outline the step's element. Never fails the step."""
+def _present(page, title, line, note, target=None, result="", tone="", every=False, click=False):
+	"""Draw the caption (again after a navigation), the step's result, and outline the step's element(s);
+	mark where a click lands. Never fails the step."""
 	try:
-		page.evaluate(CAPTION_JS, [title, line, note])
+		page.evaluate(CAPTION_JS, [title, line, note, result, tone])
 		if target is not None:
 			target.first.evaluate(OUTLINE_JS, timeout=1500)
+			if every:
+				target.evaluate_all(OUTLINE_ALL_JS)
+			if click:
+				target.first.evaluate(CLICK_JS, timeout=1500)
 	except Exception:
 		pass
+
+
+def _observed(target, action):
+	"""What a check saw, in words for the caption: the count, the text or the value. Empty if unreadable."""
+	try:
+		if action == "assert_count":
+			n = target.count()
+			return f"Found {n} matching element{'' if n == 1 else 's'}"
+		if action == "assert_value":
+			return f'Value is "{target.first.input_value(timeout=1500)[:120]}"'
+		if action in ("assert_text", "assert_visible", "store_text"):
+			text = " ".join(target.first.inner_text(timeout=1500).split())
+			return f'Shows "{text[:120]}"' if text else "Shown on screen"
+	except Exception:
+		pass
+	return ""
+
+
+def _failure_words(msg):
+	"""The first line of an error plus its 'Actual value' line: what a viewer needs, without the call log."""
+	lines = [x.strip() for x in msg.splitlines() if x.strip()]
+	actual = next((x for x in lines if x.lower().startswith(("actual value", "received", "on screen"))), "")
+	return " · ".join(dict.fromkeys(x for x in (lines[0] if lines else "", actual) if x))[:300]
 
 
 def run_case(steps, variables, secrets, settings, on_step, live=None):
@@ -641,14 +691,17 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						step.get("note") or "")
 					if step["action"] == "wait" and step.get("note"):  # a held screen: the note is the whole message
 						caption = (caption[0], step["note"], "")
-					_present(page, *caption, page.locator(result["target"]) if step["action"] in OUTLINED else None)
+					_present(page, *caption, page.locator(result["target"]) if step["action"] in OUTLINED else None,
+						click=step["action"] in CLICKED)
 				try:
 					fp = _fingerprint(page, step, variables, timeout)
 					if fp is False:  # already waited the full timeout; don't wait again in run_step
 						raise StepError(f"Timed out after {timeout / 1000:.0f}s waiting for {result['target']}")
 					run_step(page, step, variables, settings.get("base_url"), default_timeout, settings.get("login_session"))
-					if present:  # a navigation wipes the caption; draw it again, then let the viewer read the screen
-						_present(page, *caption, page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None)
+					if present:  # a navigation wipes the caption; draw it again with what the step saw, then let the viewer read it
+						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
+						seen = _observed(checked, step["action"]) if checked is not None else ""
+						_present(page, *caption, checked, "✓ Passed" + (f": {seen}" if seen else ""), "pass", every=True)
 						page.wait_for_timeout(PRESENT_PAUSE_MS)
 					result["status"] = "Passed"
 					if fp:
@@ -667,8 +720,16 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					if shown and shown not in msg:
 						msg += f"\nOn screen: {shown}"
 					msg = mask(msg, secrets)
-					shot = _safe_screenshot(page)
 					known = (step.get("known_issue") or "").strip()
+					if present and not healed:  # show the viewer what went wrong, on the screen it went wrong on
+						is_known = bool(known and known in msg)
+						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
+						seen = _observed(checked, step["action"]) if checked is not None else ""
+						words = ("⚠ Known issue: " if is_known else "✗ Failed: ") + _failure_words(msg)
+						_present(page, *caption, checked, words + (f"\n{seen}" if seen and seen not in words else ""),
+							"known" if is_known else "fail", every=True)
+						page.wait_for_timeout(PRESENT_PAUSE_MS)
+					shot = _safe_screenshot(page)
 					if healed:
 						result.update(status="Passed", healed=healed, error=f"Healed: '{result['target']}' was not found; "
 							f"used {healed} instead. Update the step's selector.")

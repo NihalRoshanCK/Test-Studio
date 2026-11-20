@@ -5,6 +5,13 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 ## [Unreleased]
 
 ### Added
+- Runs with a video show a *video* tag in the Runs list that opens the player.
+- Clicking a step in a run's timeline moves the video to that step (runs recorded from now on).
+- Presentation mode shows each step's result in the caption: what a check found (a count, a text, a value), or
+  why it failed, in green, amber or red. Every match of a check is outlined, and clicks are marked with a ring,
+  so a video makes sense without knowing the test.
+
+### Added
 - **Presentation mode** for suites that record video: actions run slower, a caption bar names the test, the step and
   its note, and the element in use is outlined, so a recorded run can be followed by someone watching it. Caption
   text is drawn from data attributes, so a step's text selector can never match the caption itself. Secrets stay
