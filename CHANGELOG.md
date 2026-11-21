@@ -15,6 +15,7 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
   records the failure as expected, and the report says when the test last passed and whether this failure is new.
 - The add-step picker has a search box (arrows and Enter to add), a *Most used* row, and opens with `/`.
 - A passed run without screenshots shows its slowest steps instead of an empty panel.
+- Deleting a step can be undone (the toast's Undo, or Ctrl+Z).
 
 ### Changed
 - Statuses read at a glance: an Error run is a solid red badge (a crash, not an accepted issue), history bars and dots use

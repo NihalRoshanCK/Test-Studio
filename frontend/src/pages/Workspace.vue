@@ -238,9 +238,19 @@ function duplicate(i) {
 	activeRow.value = i + 1;
 	markDirty();
 }
+let removed = null; // the last deleted step, for Undo / Ctrl+Z
 function remove(i) {
-	doc.value.steps.splice(i, 1);
+	const [row] = doc.value.steps.splice(i, 1);
+	removed = { row, i, doc: doc.value.name };
 	activeRow.value = steps.value.length ? Math.min(i, steps.value.length - 1) : null;
+	markDirty();
+	toast(`Step ${i + 1} deleted`, "info", 6000, { label: "Undo", run: undoRemove });
+}
+function undoRemove() {
+	if (!removed || removed.doc !== doc.value?.name) return;
+	doc.value.steps.splice(Math.min(removed.i, doc.value.steps.length), 0, removed.row);
+	select(Math.min(removed.i, doc.value.steps.length - 1));
+	removed = null;
 	markDirty();
 }
 function move(i, delta) {
@@ -492,6 +502,7 @@ function onKey(e) {
 		if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); return duplicate(i); }
 	}
 	if (doc.value && !typing && !dialog.value && e.key === "/") { e.preventDefault(); adding.value = true; return; }
+	if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && !typing && removed) { e.preventDefault(); return undoRemove(); }
 	if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
 	else if (mod && e.key === "Enter") { e.preventDefault(); kind.value === "snippet" ? runSnippet() : runTest(false); }
 	else if (e.key === "F8" && run.pausedAt) { e.preventDefault(); debug("continue"); }
@@ -631,7 +642,7 @@ const modeHint = {
 							<template v-if="usage.length"><router-link v-for="u in usage" :key="u.doctype + u.name" :to="{ name: u.doctype === 'Test Case' ? 'test' : 'snippet', params: { name: u.name } }" class="ml-1.5 inline-block rounded bg-panel px-1.5 py-0.5 text-ink ring-1 ring-line hover:ring-brand">{{ u.title }}</router-link></template>
 							<span v-else class="ml-1 text-faint">nothing yet</span></p>
 					</div>
-					<p class="mb-3 flex items-center justify-between px-3 text-xs text-muted"><span>{{ steps.length }} step{{ steps.length === 1 ? '' : 's' }}<template v-if="kind === 'case' && rowCount"> · <button class="text-brand hover:underline" @click="openRows">runs once per data row ({{ rowCount }})</button></template><template v-if="kind === 'case' && doc.keep_going"> · keeps going after a failure</template><template v-if="bps.size"> · {{ bps.size }} breakpoint{{ bps.size > 1 ? 's' : '' }}</template></span><span class="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:hidden"><span><kbd class="kbd">/</kbd> add</span><span><kbd class="kbd">↑↓</kbd> move</span><span><kbd class="kbd">Alt ↑↓</kbd> reorder</span><span><kbd class="kbd">Del</kbd> delete</span><span><kbd class="kbd">Ctrl D</kbd> duplicate</span><span>click a number for a breakpoint</span></span></p>
+					<p class="mb-3 flex items-center justify-between px-3 text-xs text-muted"><span>{{ steps.length }} step{{ steps.length === 1 ? '' : 's' }}<template v-if="kind === 'case' && rowCount"> · <button class="text-brand hover:underline" @click="openRows">runs once per data row ({{ rowCount }})</button></template><template v-if="kind === 'case' && doc.keep_going"> · keeps going after a failure</template><template v-if="bps.size"> · {{ bps.size }} breakpoint{{ bps.size > 1 ? 's' : '' }}</template></span><span class="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:hidden"><span><kbd class="kbd">/</kbd> add</span><span><kbd class="kbd">↑↓</kbd> move</span><span><kbd class="kbd">Alt ↑↓</kbd> reorder</span><span><kbd class="kbd">Del</kbd> delete</span><span><kbd class="kbd">Ctrl Z</kbd> undo</span><span><kbd class="kbd">Ctrl D</kbd> duplicate</span><span>click a number for a breakpoint</span></span></p>
 					<ol id="steps" class="space-y-1.5">
 						<StepRow v-for="(st, i) in steps" :key="keyOf(st)" :step="st" :index="i" :selected="activeRow === i"
 							:breakpoint="bps.has(String(i + 1))" :result="results[String(i + 1)]" :check="run.checked?.[String(i + 1)]" :running="runningIndex === i" :paused="pausedIndex === i"

@@ -38,15 +38,17 @@ async function again() {
 			</div>
 			<p class="mt-1 text-sm text-muted">{{ pr.name }}, started {{ ago(pr.started_at || pr.creation) }}<template v-if="DONE.includes(pr.status)">, took {{ ms(pr.duration_ms) }}</template>.</p>
 
-			<section class="mt-8" aria-label="Funnel">
+			<section class="mt-8" aria-label="Stages">
+				<p class="mb-2 text-xs text-muted">Each stage in order; a bar's length is its number of tests.</p>
 				<div v-for="(s, i) in pr.stages" :key="i" class="grid grid-cols-[180px_1fr_150px] items-center gap-4 py-2 max-sm:grid-cols-1 max-sm:gap-1">
 					<div>
 						<div class="font-medium" :class="['Skipped', 'Pending'].includes(s.status) && 'text-faint'">{{ s.stage_name }}</div>
 						<div class="text-xs text-muted">{{ s.suite }}</div>
 					</div>
-					<div class="flex justify-center">
+					<div class="flex">
 						<div class="relative h-10 overflow-hidden rounded-md bg-sunk transition-[width] duration-500"
 							:style="{ width: `${Math.max(10, (100 * (s.total || 0)) / max)}%` }" role="img"
+							:title="`${s.stage_name}: ${s.passed || 0} passed, ${s.failed || 0} failed of ${s.total || 0} tests`"
 							:aria-label="`${s.stage_name}: ${s.passed || 0} of ${s.total || 0} passed`">
 							<div class="absolute inset-y-0 left-0 bg-pass transition-[width] duration-500" :style="{ width: `${(100 * (s.passed || 0)) / (s.total || 1)}%` }" />
 							<div class="absolute inset-y-0 bg-fail transition-[width] duration-500" :style="{ left: `${(100 * (s.passed || 0)) / (s.total || 1)}%`, width: `${(100 * (s.failed || 0)) / (s.total || 1)}%` }" />

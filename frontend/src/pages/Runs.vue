@@ -56,7 +56,7 @@ const EMPTY = { Passed: "No passed runs.", "Known Issue": "No runs with a known 
 				</div>
 				<dl v-if="finished.length" class="flex gap-6 text-right">
 					<div title="Passed runs out of finished runs. Known issues count as not passed."><dt class="text-xs text-muted">Pass rate</dt><dd class="tnum text-lg font-semibold" :class="passRate === 100 ? 'text-pass' : passRate < 80 ? 'text-fail' : ''">{{ passRate }}%</dd></div>
-					<div><dt class="text-xs text-muted">Median time</dt><dd class="tnum text-lg font-semibold">{{ ms(median) }}</dd></div>
+					<div title="Half of the finished runs shown took less than this, half took longer."><dt class="text-xs text-muted">Median run</dt><dd class="tnum text-lg font-semibold">{{ ms(median) }}</dd></div>
 				</dl>
 			</div>
 
