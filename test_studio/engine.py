@@ -332,7 +332,8 @@ def run_step(page, step, variables, base_url, default_timeout, login=None, uploa
 			tag = el.evaluate("e => e.tagName")
 			variables[_var_name(val)] = (el.input_value(timeout=timeout) if tag in ("INPUT", "TEXTAREA", "SELECT") else el.inner_text(timeout=timeout)).strip()
 		case "store_value":
-			variables[_var_name(val)] = _plain(_read_value(page, sel, timeout)["value"])
+			r = _read_value(page, sel, timeout)  # a date keeps its stored form (2026-12-09): it goes back into filters
+			variables[_var_name(val)] = _plain(r.get("raw") or r["value"])
 		case "store_record":
 			variables[_var_name(val)] = _read_record(page, base_url, sel, timeout)
 		case "expect_value":
@@ -419,7 +420,7 @@ READ_VALUE_JS = r"""
 	const shown = (v, df) => v && df && ['Date', 'Datetime'].includes(df.fieldtype) && frappe.datetime
 		? frappe.datetime.str_to_user(v) : v;
 	const out = (value, where, cell, df) => ({ ok: true, value: shown(value, df), raw: shown(value, df) !== value ? value : undefined,
-		num: num(shown(value, df)), where, cell, expected_num: num(expected), expected_decimals: decimals(expected) });
+		num: df && ['Date', 'Datetime'].includes(df.fieldtype) ? null : num(value), where, cell, expected_num: num(expected), expected_decimals: decimals(expected) });
 	const route = (frappe.get_route && frappe.get_route()) || [];
 	const dt = (route[0] === 'query-report' && frappe.query_report && frappe.query_report.datatable)
 		|| (route[0] === 'List' && window.cur_list && cur_list.datatable);
@@ -1239,6 +1240,7 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						result["value"] = mask(substitute(step.get("value"), step_scope(step, variables)), secrets)[:140]
 					except StepError:
 						result["value"] = step.get("value") or ""
+				shown_target = result["target"]  # captions build their own sentence; the If's report sentence would repeat
 				if step["action"] == "if" and step.get("check"):  # the report shows the condition, not an empty selector
 					try:
 						scope = step_scope(step, variables)
@@ -1267,7 +1269,7 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					except StepError:
 						note = step.get("note") or ""
 					step = {**step, "note": note}
-					shown_step = {**step, "selector": result["target"], "value": result.get("value", "")}
+					shown_step = {**step, "selector": shown_target, "value": result.get("value", "")}
 					caption = (settings.get("caption_title") or "", f"Step {no} of {total}: {vocab.sentence(shown_step)}",
 						step.get("note") or "")
 					if demo and step.get("note"):  # an audience reads the plain words, not the selector

@@ -214,6 +214,23 @@ class TestBrowser(unittest.TestCase):
 		self.assertIn("Signs in", seen[2])
 		self.assertNotIn("s3cret", "".join(seen))  # secrets stay masked on screen, so never in a video
 
+	def test_presentation_caption_names_an_if_condition_once(self):
+		seen = []
+
+		def live(event, no, page):
+			if event == "after" and no == "2":
+				seen.append(page.locator("#ts-caption").evaluate("e => Object.values(e.dataset).join(' | ')"))
+
+		with tempfile.TemporaryDirectory() as d:
+			pathlib.Path(d, "index.html").write_text(PAGE)
+			engine.run_case(engine.expand_steps([{"action": "goto", "selector": "index.html"},
+				{"action": "if", "check": "assert_visible", "selector": "#missing", "else_snippet": "Never"}],
+				{"Never": [{"action": "assert_title", "value": "Demo"}]}.get), {}, [],
+				{"base_url": pathlib.Path(d).as_uri() + "/", "default_timeout_ms": 2000, "presentation_mode": 1},
+				lambda r, shot: None, live)
+		self.assertEqual(len(seen), 1, seen)
+		self.assertEqual(seen[0].count("is on screen"), 1, seen[0])  # not "If Check #missing is on screen is on screen"
+
 	def test_store_and_reuse(self):
 		variables = {"user": "bo"}
 		status, error, _t, _r = self.run_steps([
