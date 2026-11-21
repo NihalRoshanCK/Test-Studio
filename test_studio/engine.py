@@ -737,6 +737,8 @@ POINTER_JS = """(e, [click, from]) => {
 			transition: 'transform .45s cubic-bezier(.3,.7,.4,1)', transform: `translate(${from[0]}px, ${from[1]}px)`});
 		document.documentElement.append(c);
 	}
+	c.style.transition = 'transform .45s cubic-bezier(.3,.7,.4,1)';
+	Object.assign(c.dataset, {x, y});  // where it is, for the zoom to carry it
 	requestAnimationFrame(() => requestAnimationFrame(() => { c.style.transform = `translate(${x}px, ${y}px)`; }));
 	if (click) setTimeout(() => {
 		const d = document.createElement('div');
@@ -750,20 +752,72 @@ POINTER_JS = """(e, [click, from]) => {
 	}, 450);
 	return [x, y];
 }"""
+# Pan and zoom: the page (body) is scaled up around what the step works on, like a screen recording that follows
+# the action, and eased back to 1 for a step with nothing to show. The caption and the pointer live outside the
+# body, so they keep their size. Never zooms under an open dialog: a transformed body would move it.
+# Body coordinates are kept in data attributes so the next zoom can undo this one when it measures.
+ZOOM_JS = """(els, max) => {
+	const b = document.body, W = innerWidth, H = innerHeight, d = b.dataset;
+	const s0 = +d.tsZoom || 1, cx0 = d.tsZoom ? +d.tsZx : W / 2, cy0 = d.tsZoom ? +d.tsZy : H / 2;
+	const un = (x, y) => [cx0 + (x - W / 2) / s0, cy0 + (y - H / 2) / s0];  // where a point is without the zoom
+	b.style.transition = 'transform .7s cubic-bezier(.3,.7,.4,1)';
+	const follow = (to) => {  // the drawn pointer sits outside the body: move it with the page, on the same curve
+		const p = document.getElementById('ts-pointer');
+		if (!p) return;
+		const [x, y] = to(un(+p.dataset.x, +p.dataset.y));
+		Object.assign(p.dataset, {x, y});
+		p.style.transition = b.style.transition;
+		p.style.transform = `translate(${x}px, ${y}px)`;
+	};
+	const reset = () => {
+		if (!d.tsZoom) return false;
+		b.style.transform = '';
+		delete d.tsZoom; delete d.tsZx; delete d.tsZy;
+		follow((u) => u);
+		return true;
+	};
+	if (!els.length || document.querySelector('.modal.show') || els.some((e) => e.closest('.modal'))) return reset();
+	let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+	for (const e of els.slice(0, 50)) {
+		const r = e.getBoundingClientRect();
+		if (!r.width && !r.height) continue;
+		const [a, c] = un(r.left, r.top), [g, h] = un(r.right, r.bottom);
+		x1 = Math.min(x1, a); y1 = Math.min(y1, c); x2 = Math.max(x2, g); y2 = Math.max(y2, h);
+	}
+	if (x1 === Infinity) return reset();
+	const s = Math.min(max, 0.7 * W / Math.max(x2 - x1, 1), 0.55 * H / Math.max(y2 - y1, 1));
+	if (s < 1.15) return reset();  // it already fills the screen
+	const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);  // never show beyond the page's edges
+	const cx = clamp((x1 + x2) / 2, W / (2 * s), W - W / (2 * s)), cy = clamp((y1 + y2) / 2, H / (2 * s), H - H / (2 * s));
+	if (d.tsZoom && Math.abs(s - s0) < 0.05 && Math.hypot(cx - cx0, cy - cy0) < 8) return false;  // already there
+	const br = b.getBoundingClientRect(), [bx, by] = un(br.left, br.top);
+	b.style.transformOrigin = `${cx - bx}px ${cy - by}px`;
+	b.style.transform = `translate(${W / 2 - cx}px, ${H / 2 - cy}px) scale(${s})`;
+	Object.assign(d, {tsZoom: s, tsZx: cx, tsZy: cy});
+	follow((u) => [W / 2 + s * (u[0] - cx), H / 2 + s * (u[1] - cy)]);
+	return true;
+}"""
+ZOOM_MAX, ZOOM_MS = 1.8, 750
 POINTED = {"click", "dblclick", "check", "uncheck", "select", "hover", "fill", "type", "upload"}  # the pointer goes there
 CLICKED = {"click", "dblclick", "check", "uncheck", "select"}
 
 
 def _present(page, title, line, note, target=None, result="", tone="", every=False, pointer=None, click=False):
-	"""Draw the caption (again after a navigation), the step's result, and outline the step's element(s).
-	With pointer ([x, y], updated in place) move the drawn pointer to the element; click marks where it lands.
+	"""Draw the caption (again after a navigation), the step's result, and outline the step's element(s), zooming
+	in on them (or back out when there is no target). With pointer ([x, y], updated in place) move the drawn pointer to the element; click marks where it lands.
 	Never fails the step."""
 	try:
 		page.evaluate(CAPTION_JS, [title, line, note, result, tone])
-		if target is not None:
+		if target is None:  # nothing to point at: ease back to the whole page
+			if page.evaluate(f"(m) => ({ZOOM_JS})([], m)", ZOOM_MAX):
+				page.wait_for_timeout(ZOOM_MS)
+		else:
 			target.first.evaluate(OUTLINE_JS, timeout=1500)
 			if every:
 				target.evaluate_all(OUTLINE_ALL_JS)
+			moved = target.evaluate_all(ZOOM_JS, ZOOM_MAX) if every else target.first.evaluate(f"(e, m) => ({ZOOM_JS})([e], m)", ZOOM_MAX, timeout=1500)
+			if moved:
+				page.wait_for_timeout(ZOOM_MS)  # the pointer measures where the element ends up
 			if pointer is not None:
 				pointer[:] = target.first.evaluate(POINTER_JS, [click, pointer], timeout=1500)
 				page.wait_for_timeout(900 if click else 500)  # let the viewer see where it goes before it acts
