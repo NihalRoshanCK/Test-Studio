@@ -43,7 +43,7 @@ export const api = {
 	save: (doc) => call("frappe.client.save", { doc }),
 	insert: (doc) => call("frappe.client.insert", { doc }),
 	remove: (doctype, name) => call("frappe.client.delete", { doctype, name }),
-	runCase: (name, debug = false, breakpoints = []) => call(R + "run_test_case", { name, debug: debug ? 1 : 0, breakpoints: JSON.stringify(breakpoints) }),
+	runCase: (name, debug = false, breakpoints = [], runAs = null) => call(R + "run_test_case", { name, debug: debug ? 1 : 0, breakpoints: JSON.stringify(breakpoints), run_as: runAs }),
 	runSnippet: (name, suite, before) => call(R + "run_snippet", { name, suite, before: before || null }),
 	runSuite: (name, tag) => call(R + "run_test_suite", { name, tag }),
 	runPipeline: (name) => call(R + "run_pipeline", { name }),

@@ -60,7 +60,7 @@ function trend(values) {
 const counts = computed(() => ["Passed", "Known Issue", "Failed", "Skipped"].map((s) => [s, (run.value?.steps || []).filter((x) => x.status === s).length]));
 async function rerun() {
 	try {
-		await api.runCase(run.value.test_case);
+		await api.runCase(run.value.test_case, false, [], run.value.run_as);  // the same user as this run
 		toast("Run queued", "info");
 		router.push({ name: "runs", query: { test: run.value.test_case } });
 	} catch (e) { toastError(e); }

@@ -295,15 +295,18 @@ def _check_capacity():
 
 
 @frappe.whitelist()
-def run_test_case(name, debug=0, breakpoints=None, detached=0):
+def run_test_case(name, debug=0, breakpoints=None, detached=0, run_as=None):
 	"""debug=1 runs in a detached process (it may sit paused) instead of occupying a worker.
 	detached=1 also runs outside the worker queue, without pausing: for a caller that itself holds a worker
-	(an automation waiting on the result) and would otherwise wait for its own run."""
+	(an automation waiting on the result) and would otherwise wait for its own run.
+	run_as signs the run in as that user (Run again on a run-as run), like run_as_users: System Manager only."""
 	frappe.has_permission("Test Case", "read", name, throw=True)
 	frappe.has_permission("Test Run", "create", throw=True)
+	if run_as:
+		frappe.only_for("System Manager")
 	if frappe.utils.cint(detached) or frappe.utils.cint(debug):
 		_check_capacity()
-	run = create_run(name)
+	run = create_run(name, run_as=run_as or None)
 	if frappe.utils.cint(detached) and not frappe.utils.cint(debug):
 		frappe.db.commit()  # the detached process must see the new run
 		studio.spawn("test_studio.runner.execute_run", run_name=run.name)

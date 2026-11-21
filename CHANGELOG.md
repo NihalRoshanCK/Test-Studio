@@ -50,6 +50,7 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 - Desk sidebar and workspace for Test Studio, with an icon for each link and a Test Studio header icon.
 
 ### Fixed
+- *Run again* on a run made as another user (Run as) signs in as that user again; it ran signed out before.
 - `login` steps and *Run as* failed on newer Frappe 16 releases, which store a hash of the session id.
 
 ## [0.2.0] - 2026-11-17
