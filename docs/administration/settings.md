@@ -12,6 +12,7 @@ order: 1
 | **Most Runs at Once** | Runs outside the worker queue (debugging, agents) beyond this number are refused. Default 3. Runs stuck as Running for over an hour do not count. |
 | **Default Timeout (ms)**, **Record Trace**, **Record Video**, **Screenshot After Every Step** | Defaults for new suites. |
 | **MCP HTTP Address** | Where the [MCP server](../ai-agents/mcp-server.md) listens; the page shows whether it answers. |
+| **Browsers and video** | Which browsers are downloaded and whether videos are saved as MP4. **Install browsers** downloads them again in the background. See [Production setup](production-setup.md). |
 
 Retention runs every night, and at once with **Clean up now**.
 
