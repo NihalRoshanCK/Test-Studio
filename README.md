@@ -172,7 +172,8 @@ Test Studio drives a real browser on your server, so who may tell it what to do 
 - **Read-only suites are best effort.** They stop the browser's own save, submit, cancel, delete and email calls,
   but cannot see what a server-side hook does in turn. Only a System Manager can turn read-only off or change what
   it allows. Use them on a live site for looking, not as the only safeguard.
-- **Sessions** a run opens end with the run, and expire after two hours if the run is killed. checks the password on the server and gives the browser a session, so passwords are never typed
+- **Sessions** a run opens end with the run, and expire after two hours if the run is killed.
+- A `login` step checks the password on the server and gives the browser a session, so passwords are never typed
   into the page and never appear in a trace or video. A `fill` step that types a secret into some other field is
   recorded in the trace like any other input: prefer `login`, and treat traces as sensitive.
 - Runs started outside the worker queue (agents, MCP, debugging) each start a browser. **Settings → Most runs at
