@@ -90,7 +90,7 @@ export function sentence(step) {
 		case "store_value": return [V("Remember"), T(sel), P("as"), X(varName(val))];
 		case "clean_up": return [V("Clean up"), T(sel)];
 		case "if": {
-			if (!step.check) return [V("If"), T(sel), P("→"), X(val)];  // a run's result: the condition and the answer
+			if (!step.check) return [V("If"), ...(sel ? [P(sel)] : []), P("→"), X(val)];  // a run's result: the condition in words and the answer
 			const cond = sentence({ action: step.check, selector: sel, value: val });
 			return [V("If"), ...cond, P(": run"), T(step.snippet || "nothing"), ...(step.else_snippet ? [P(", else"), T(step.else_snippet)] : [])];
 		}

@@ -415,8 +415,11 @@ READ_VALUE_JS = r"""
 		const i = rows.findIndex((r) => { const v = cellOf(r, key); return norm(v) === norm(want) || (num(v) !== null && num(v) === num(want)); });
 		return i < 0 ? { error: `No row where ${key.label} is ${want} (${rows.length} rows)` } : { i };
 	};
-	const out = (value, where, cell) => ({ ok: true, value, num: num(value), where, cell,
-		expected_num: num(expected), expected_decimals: decimals(expected) });
+	// a date field holds 2026-12-09 but shows (and {{today}} gives) the site's format, e.g. 09-12-2026
+	const shown = (v, df) => v && df && ['Date', 'Datetime'].includes(df.fieldtype) && frappe.datetime
+		? frappe.datetime.str_to_user(v) : v;
+	const out = (value, where, cell, df) => ({ ok: true, value: shown(value, df), raw: shown(value, df) !== value ? value : undefined,
+		num: num(shown(value, df)), where, cell, expected_num: num(expected), expected_decimals: decimals(expected) });
 	const route = (frappe.get_route && frappe.get_route()) || [];
 	const dt = (route[0] === 'query-report' && frappe.query_report && frappe.query_report.datatable)
 		|| (route[0] === 'List' && window.cur_list && cur_list.datatable);
@@ -453,7 +456,7 @@ READ_VALUE_JS = r"""
 	if (!m) {
 		const f = fieldOf(frm.doctype)(spec);
 		if (f.error || unreadable(f)) return f.error ? f : unreadable(f);
-		return out(frm.doc[f.i], f.label, `.page-container:visible .frappe-control[data-fieldname="${f.i}"]`);
+		return out(frm.doc[f.i], f.label, `.page-container:visible .frappe-control[data-fieldname="${f.i}"]`, f.df);
 	}
 	const t = fieldOf(frm.doctype)(m[1]);
 	if (t.error) return t;
@@ -468,7 +471,7 @@ READ_VALUE_JS = r"""
 		if (at !== pager.page_index) pager.go_to_page(at);
 	}
 	const rowSel = `.page-container:visible [data-fieldname="${t.i}"] .grid-row[data-idx="${r.i + 1}"]`;
-	return { ...out(rows[r.i][f.i], `${t.label} row ${r.i + 1}: ${f.label}`, `${rowSel} [data-fieldname="${f.i}"]`), row: rowSel };
+	return { ...out(rows[r.i][f.i], `${t.label} row ${r.i + 1}: ${f.label}`, `${rowSel} [data-fieldname="${f.i}"]`, f.df), row: rowSel };
 }
 """
 VALUE_OP_RE = re.compile(r"\s*(>=|<=|!=|>|<|=)?\s*(.*?)(?:\s*(?:±|\+/-|\+-)\s*(\d+(?:\.\d+)?))?\s*", re.S)
@@ -508,7 +511,8 @@ def value_matches(r, op, expected, tol):
 			">=": a > b or eq, "<=": a < b or eq}[op]
 	if op in (">", "<", ">=", "<="):
 		return False
-	eq = str(r.get("value") if r.get("value") is not None else "").strip().lower() == expected.strip().lower()
+	want = expected.strip().lower()
+	eq = any(str(v).strip().lower() == want for v in (r.get("value") if r.get("value") is not None else "", r.get("raw")) if v is not None)
 	return not eq if op == "!=" else eq
 
 
@@ -1235,6 +1239,13 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						result["value"] = mask(substitute(step.get("value"), step_scope(step, variables)), secrets)[:140]
 					except StepError:
 						result["value"] = step.get("value") or ""
+				if step["action"] == "if" and step.get("check"):  # the report shows the condition, not an empty selector
+					try:
+						scope = step_scope(step, variables)
+						result["target"] = mask(vocab.sentence({"action": step["check"], "selector": substitute(step.get("selector"), scope),
+							"value": substitute(step.get("value"), scope)}), secrets)[:140]
+					except StepError:
+						result["target"] = vocab.sentence({"action": step["check"], "selector": step.get("selector"), "value": step.get("value")})[:140]
 				if any(taken.get(n) != side for n, side in step.get("_branches") or ()):  # the If went the other way
 					on_step({**result, "status": "Skipped", "duration_ms": 0}, None)
 					continue

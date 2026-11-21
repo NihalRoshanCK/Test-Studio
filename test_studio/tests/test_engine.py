@@ -163,6 +163,7 @@ class TestBrowser(unittest.TestCase):
 		by = {r["step_no"]: r for r in results}
 		self.assertEqual(status, "Known Issue", error)  # step 3's usual answer did not come
 		self.assertEqual(by["2"]["value"], "Yes: run Log in")
+		self.assertEqual(by["3"]["target"], "Check #missing is on screen")  # the condition in words, for the report
 		self.assertEqual([by[n]["status"] for n in ("2.1", "2.2", "2.3", "3", "3.1", "4")],
 			["Passed", "Passed", "Skipped", "Known Issue", "Skipped", "Passed"])
 
@@ -373,6 +374,10 @@ class TestValues(unittest.TestCase):
 		self.assertTrue(m(None, None, 0, None, "active", value="Active"))
 		self.assertTrue(m(None, None, 0, "!=", "Closed", value="Active"))
 		self.assertFalse(m(None, None, 0, ">", "x", value="y"))  # text has no order
+		date = lambda exp: engine.value_matches({"num": None, "expected_num": None, "value": "09-12-2026", "raw": "2026-12-09"}, None, exp, None)
+		self.assertTrue(date("09-12-2026"))  # as the form shows it, and as {{today}} gives it
+		self.assertTrue(date("2026-12-09"))  # as Frappe stores it
+		self.assertFalse(date("10-12-2026"))
 
 	def run_pages(self, steps):
 		with tempfile.TemporaryDirectory() as d:

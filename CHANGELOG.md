@@ -84,6 +84,8 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 - Desk sidebar and workspace for Test Studio, with an icon for each link and a Test Studio header icon.
 
 ### Fixed
+- `expect_value` and `store_value` read date fields as the site shows them (`09-12-2026`, like `{{today}}`), so a date no longer fails against its stored form (`2026-12-09`); the stored form still matches.
+- The run report names an If step's condition (*If Status should be Open → Yes: run …*) instead of *not set*.
 - A run that lands on the login page fails at once ("Not signed in") instead of waiting out its timeout.
 - Presentation mode, like demo mode, keeps the previous caption on bookkeeping steps without a note (remember a
   page, wait, press a key) instead of showing their raw sentence.
