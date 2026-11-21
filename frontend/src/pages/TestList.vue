@@ -7,7 +7,7 @@ import NewItemDialog from "../components/NewItemDialog.vue";
 import SuiteDialog from "../components/SuiteDialog.vue";
 import { api } from "../api";
 import { toast, toastError } from "../toast";
-import { ago } from "../format";
+import { ago, statusTone } from "../format";
 
 // One page for both lists: title, what it is for, filters, a bordered table.
 const route = useRoute();
@@ -65,6 +65,12 @@ async function runSuite() {
 async function editSuite() {
 	try { dialog.value = { type: "suite", suite: await api.getDoc("Test Suite", suite.value) }; } catch (e) { toastError(e); }
 }
+function historyLabel(h) {
+	if (!h.length) return "No runs yet";
+	const n = {};
+	h.forEach((x) => (n[x] = (n[x] || 0) + 1));
+	return `Last ${h.length} runs: ` + Object.entries(n).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(", ");
+}
 </script>
 
 <template>
@@ -81,14 +87,14 @@ async function editSuite() {
 		</div>
 
 		<!-- status strip -->
-		<div v-if="!isSnippets" class="mb-4 grid grid-cols-2 overflow-hidden rounded-lg border border-line sm:grid-cols-5" role="tablist" aria-label="Filter by result">
-			<button v-for="s in strip" :key="s.k" role="tab" :aria-selected="status === s.k"
+		<div v-if="!isSnippets" class="mb-4 grid grid-cols-2 overflow-hidden rounded-lg border border-line sm:grid-cols-5" role="group" aria-label="Filter by result">
+			<button v-for="s in strip" :key="s.k" :aria-pressed="status === s.k"
 				class="relative border-line px-4 py-3 text-left transition-colors [&:not(:first-child)]:border-l"
 				:class="status === s.k ? 'bg-sunk/70 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand' : 'hover:bg-sunk/40'" @click="status = s.k">
 				<span class="flex items-center gap-1.5 text-xs text-muted">
-					<span v-if="s.k" class="h-1.5 w-1.5 rounded-full" :class="{ 'bg-pass': s.k === 'Passed', 'bg-fail': s.k === 'Failed', 'bg-warn': s.k === 'Known Issue', 'bg-faint': s.k === 'Not run' }" />{{ s.label }}
+					<span v-if="s.k" class="h-1.5 w-1.5 rounded-full" :class="`bg-${statusTone(s.k === 'Not run' ? '' : s.k)}`" />{{ s.label }}
 				</span>
-				<span class="tnum mt-0.5 block text-lg font-semibold">{{ s.n }}</span>
+				<span class="tnum mt-0.5 block text-lg font-semibold" :class="!s.n && status !== s.k && 'text-faint'">{{ s.n }}</span>
 			</button>
 		</div>
 
@@ -125,13 +131,13 @@ async function editSuite() {
 						</td>
 						<td class="px-4 py-3 text-muted max-md:hidden">{{ c.suite }}</td>
 						<td class="px-4 py-3 max-lg:hidden">
-							<span class="flex h-4 items-end gap-[3px]" :aria-label="`Last ${c.history.length} runs`">
-								<span v-for="(h, i) in c.history" :key="i" class="w-1.5 rounded-sm" :class="h === 'Passed' ? 'h-2.5 bg-pass/70' : 'h-4 bg-fail'" :title="h" />
+							<span class="flex h-4 items-end gap-[3px]" role="img" :aria-label="historyLabel(c.history)">
+								<span v-for="(h, i) in c.history" :key="i" class="w-1.5 rounded-sm" :class="h === 'Passed' ? 'h-2.5 bg-pass/70' : `h-4 bg-${statusTone(h)}`" :title="h" />
 								<span v-if="!c.history.length" class="text-xs text-faint">No runs yet</span>
 							</span>
 						</td>
 						<td class="px-4 py-3"><StatusBadge :status="result(c)" /></td>
-						<td class="px-2 py-3 text-right"><button class="icon-btn opacity-0 group-hover:opacity-100 focus:opacity-100" :aria-label="`Run ${c.title}`" title="Run" @click.stop="run(c)"><Play class="h-4 w-4" /></button></td>
+						<td class="px-2 py-3 text-right"><button class="icon-btn opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100" :aria-label="`Run ${c.title}`" title="Run" @click.stop="run(c)"><Play class="h-4 w-4" /></button></td>
 					</tr>
 				</tbody>
 			</table>

@@ -10,7 +10,7 @@ export function ago(ts) {
 }
 
 export const DONE = ["Passed", "Known Issue", "Failed", "Error"];
-export const statusTone = (s) => ({ Passed: "pass", "Known Issue": "warn", Failed: "fail", Error: "warn", Running: "run", Queued: "faint", Skipped: "faint", Pending: "faint" })[s] || "faint";
+export const statusTone = (s) => ({ Passed: "pass", "Known Issue": "warn", Failed: "fail", Error: "fail", Running: "run", Queued: "faint", Skipped: "faint", Pending: "faint" })[s] || "faint";
 
 export const store = {
 	get(k, d) { try { return JSON.parse(localStorage.getItem("ts:" + k)) ?? d; } catch (e) { return d; } },

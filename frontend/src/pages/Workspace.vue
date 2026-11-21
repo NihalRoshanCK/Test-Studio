@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave } from "vue-router";
 import { Play, Bug, Square, Save, Plus, MoreHorizontal, FileCode2, History, CopyPlus, Trash2, ExternalLink, Disc, ArrowLeft, FlaskConical, Puzzle, ChevronDown, SlidersHorizontal, MonitorPlay, ListChecks, Users, Settings2, Table2, FastForward } from "lucide-vue-next";
 import StepInspector from "../components/StepInspector.vue";
@@ -170,6 +170,8 @@ async function open(name, k = "case") {
 		bps.value = new Set(store.get(`bps:${name}`, []));
 		expanded.value = new Set();
 		tab.value = "step";
+		const at = Number(route.query.step);  // from a run report's "Fix step"
+		if (at >= 1 && at <= d.steps.length) select(at - 1);
 		loadLastRun().then(() => { if (lastRun.value && activeRow.value == null) tab.value = "run"; });
 		if (run.caseName && run.caseName !== name) clearRun();
 		const want = k === "case" ? "test" : "snippet";
@@ -489,6 +491,7 @@ function onKey(e) {
 		if (e.key === "Delete") { e.preventDefault(); return remove(i); }
 		if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); return duplicate(i); }
 	}
+	if (doc.value && !typing && !dialog.value && e.key === "/") { e.preventDefault(); adding.value = true; return; }
 	if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
 	else if (mod && e.key === "Enter") { e.preventDefault(); kind.value === "snippet" ? runSnippet() : runTest(false); }
 	else if (e.key === "F8" && run.pausedAt) { e.preventDefault(); debug("continue"); }
@@ -513,6 +516,26 @@ watch(() => run.status, (st) => { if (DONE.includes(st) && run.caseName === doc.
 watch(() => session.id || session.starting, (on) => on && (tab.value = "browser"));
 const panelRun = computed(() => (run.name && run.caseName === doc.value?.name ? { ...run, duration_ms: run.duration } : lastRun.value));
 const grouped = ACTION_GROUPS.map((g) => [g, Object.entries(ACTIONS).filter(([, m]) => m.group === g)]);
+// the picker: type to filter, arrows and Enter to add; the usual six first
+const FREQUENT = ["set_field", "save", "login", "click", "expect_value", "expect_status"];
+const pickQ = ref("");
+const pickAt = ref(0);
+const pickInput = ref(null);
+const picks = computed(() => {
+	const q = pickQ.value.trim().toLowerCase();
+	if (!q) return [];
+	const snips = (tree.value?.snippets || []).filter((x) => x !== doc.value?.name && x.toLowerCase().includes(q)).map((sn) => ({ key: `s:${sn}`, label: sn, help: "Run this snippet", add: () => addStep("run_snippet", { snippet: sn }) }));
+	const acts = Object.entries(ACTIONS).filter(([a, m]) => `${a} ${m.label} ${m.help || ""} ${m.group}`.toLowerCase().includes(q)).map(([a, m]) => ({ key: a, label: m.label, help: m.help, add: () => addStep(a) }));
+	return [...acts, ...snips];
+});
+watch(pickQ, () => (pickAt.value = 0));
+watch(adding, (on) => { pickQ.value = ""; if (on) nextTick(() => pickInput.value?.focus()); });
+function pickKey(e) {
+	const n = picks.value.length;
+	if (e.key === "ArrowDown" && n) { e.preventDefault(); pickAt.value = (pickAt.value + 1) % n; }
+	else if (e.key === "ArrowUp" && n) { e.preventDefault(); pickAt.value = (pickAt.value - 1 + n) % n; }
+	else if (e.key === "Enter" && n) { e.preventDefault(); picks.value[pickAt.value].add(); }
+}
 const hl = computed(() => session.state?.highlight);
 watch(hl, (h) => h && (statusMsg.value = null));
 const modeHint = {
@@ -528,20 +551,20 @@ const modeHint = {
 	<div class="flex h-full flex-col bg-paper">
 		<!-- the top of every editor: the way back, what this is, whether it is saved, the actions -->
 		<header v-if="doc" class="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-line bg-panel px-3 sm:px-5">
-			<div class="flex min-w-0 items-center gap-3">
+			<div class="flex min-w-0 flex-1 items-center gap-3">
 				<router-link :to="{ name: kind === 'case' ? 'tests' : 'snippets' }" class="icon-btn shrink-0" :title="`Back to ${kind === 'case' ? 'Tests' : 'Snippets'}`" :aria-label="`Back to ${kind === 'case' ? 'Tests' : 'Snippets'}`"><ArrowLeft class="h-4 w-4" /></router-link>
 				<span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand max-sm:hidden" aria-hidden="true"><FlaskConical v-if="kind === 'case'" class="h-4 w-4" /><Puzzle v-else class="h-4 w-4" /></span>
-				<div class="min-w-0">
-					<input v-model="doc.title" class="-ml-1 w-[min(46vw,560px)] truncate rounded bg-transparent px-1 text-[15px] font-semibold outline-none enabled:hover:bg-sunk enabled:focus:bg-sunk"
+				<div class="min-w-0 flex-1">
+					<input v-model="doc.title" class="-ml-1 w-full max-w-[560px] truncate rounded bg-transparent px-1 text-[15px] font-semibold outline-none enabled:hover:bg-sunk enabled:focus:bg-sunk focus-visible:ring-2 focus-visible:ring-brand/40"
 						aria-label="Title" @input="markDirty" />
 					<div class="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted">
 						<router-link :to="{ name: kind === 'case' ? 'tests' : 'snippets' }" class="hover:text-ink max-sm:hidden">{{ kind === 'case' ? 'Tests' : 'Snippets' }}</router-link>
 						<span aria-hidden="true">/</span>
 						<button v-if="kind === 'case'" class="inline-flex items-center gap-1 hover:text-ink" :title="`Settings of suite ${doc.suite} (video, screenshots, timeout, logins)`" @click="editSuite(doc.suite)">{{ doc.suite }}<Settings2 class="h-3 w-3" /></button>
 						<span v-else class="inline-flex items-center gap-1">browse on <select v-model="browseSuite" class="h-5 rounded bg-sunk px-1 text-xs" aria-label="Suite to browse"><option v-for="s in tree.suites" :key="s.name">{{ s.name }}</option></select></span>
-						<span aria-hidden="true">·</span>
+						<span aria-hidden="true" :class="!dirty && 'max-sm:hidden'">·</span>
 						<span v-if="dirty" class="flex items-center gap-1 text-warn"><span class="h-1.5 w-1.5 rounded-full bg-warn" />Not saved</span>
-						<span v-else>Saved</span>
+						<span v-else class="max-sm:hidden">Saved</span>
 					</div>
 				</div>
 			</div>
@@ -600,7 +623,7 @@ const modeHint = {
 			<template v-if="doc">
 				<div class="min-h-0 flex-1 overflow-y-auto px-6 pb-16 pt-5">
 					<div v-if="kind === 'snippet'" class="mb-3 rounded-lg border border-line bg-sunk/40 px-4 py-3 text-sm">
-						<input v-model="doc.description" class="-mx-1 w-full rounded bg-transparent px-1 font-medium outline-none placeholder:text-faint hover:bg-panel focus:bg-panel" placeholder="Describe what this block does…" aria-label="What this snippet does" @input="markDirty" />
+						<input v-model="doc.description" class="-mx-1 w-full rounded bg-transparent px-1 font-medium outline-none placeholder:text-faint hover:bg-panel focus:bg-panel focus-visible:ring-2 focus-visible:ring-brand/40" placeholder="Describe what this block does…" aria-label="What this snippet does" @input="markDirty" />
 						<p class="mt-0.5 text-muted">Add it to any test with Add step → Building blocks.
 							<template v-if="(tree.snippet_inputs?.[doc.name] || []).length"> Each use can set its inputs.</template>
 							<template v-else> It needs no inputs.</template></p>
@@ -608,7 +631,7 @@ const modeHint = {
 							<template v-if="usage.length"><router-link v-for="u in usage" :key="u.doctype + u.name" :to="{ name: u.doctype === 'Test Case' ? 'test' : 'snippet', params: { name: u.name } }" class="ml-1.5 inline-block rounded bg-panel px-1.5 py-0.5 text-ink ring-1 ring-line hover:ring-brand">{{ u.title }}</router-link></template>
 							<span v-else class="ml-1 text-faint">nothing yet</span></p>
 					</div>
-					<p class="mb-3 flex items-center justify-between px-3 text-xs text-muted"><span>{{ steps.length }} steps<template v-if="kind === 'case' && rowCount"> · <button class="text-brand hover:underline" @click="openRows">runs once per data row ({{ rowCount }})</button></template><template v-if="kind === 'case' && doc.keep_going"> · keeps going after a failure</template><template v-if="bps.size"> · {{ bps.size }} breakpoint{{ bps.size > 1 ? 's' : '' }}</template></span><span class="max-md:hidden">↑↓ move · Alt+↑↓ reorder · Del delete · Ctrl+D duplicate · click a number to set a breakpoint</span></p>
+					<p class="mb-3 flex items-center justify-between px-3 text-xs text-muted"><span>{{ steps.length }} step{{ steps.length === 1 ? '' : 's' }}<template v-if="kind === 'case' && rowCount"> · <button class="text-brand hover:underline" @click="openRows">runs once per data row ({{ rowCount }})</button></template><template v-if="kind === 'case' && doc.keep_going"> · keeps going after a failure</template><template v-if="bps.size"> · {{ bps.size }} breakpoint{{ bps.size > 1 ? 's' : '' }}</template></span><span class="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:hidden"><span><kbd class="kbd">/</kbd> add</span><span><kbd class="kbd">↑↓</kbd> move</span><span><kbd class="kbd">Alt ↑↓</kbd> reorder</span><span><kbd class="kbd">Del</kbd> delete</span><span><kbd class="kbd">Ctrl D</kbd> duplicate</span><span>click a number for a breakpoint</span></span></p>
 					<ol id="steps" class="space-y-1.5">
 						<StepRow v-for="(st, i) in steps" :key="keyOf(st)" :step="st" :index="i" :selected="activeRow === i"
 							:breakpoint="bps.has(String(i + 1))" :result="results[String(i + 1)]" :check="run.checked?.[String(i + 1)]" :running="runningIndex === i" :paused="pausedIndex === i"
@@ -636,8 +659,8 @@ const modeHint = {
 						<button v-if="steps.length" class="btn-ghost h-9 w-full justify-start border border-dashed border-line text-muted hover:border-brand hover:text-ink" @click="adding = !adding">
 							<Plus class="h-4 w-4" />Add step{{ activeRow != null ? ` after ${activeRow + 1}` : '' }}
 						</button>
-						<div v-if="adding && tree.snippets.filter((x) => x !== doc.name).length" class="mt-1 rounded-lg border border-line bg-panel p-4 shadow-pop">
-							<p class="mb-2 text-xs font-semibold text-muted">Building blocks <span class="font-normal text-faint">snippets you've already made</span></p>
+						<div v-if="adding && !pickQ.trim() && tree.snippets.filter((x) => x !== doc.name).length" class="mt-1 rounded-lg border border-line bg-panel p-4 shadow-pop">
+							<p class="mb-2 text-xs font-semibold text-muted">Snippets <span class="font-normal text-faint">steps you've already saved as a block</span></p>
 							<div class="grid gap-1.5 sm:grid-cols-2">
 								<button v-for="sn in tree.snippets.filter((x) => x !== doc.name)" :key="sn" class="flex items-start gap-2 rounded-md border border-line px-3 py-2 text-left transition-colors hover:border-brand hover:bg-brand/5"
 									@click="addStep('run_snippet', { snippet: sn })">
@@ -648,7 +671,25 @@ const modeHint = {
 							</div>
 						</div>
 						<div v-if="adding" id="step-picker" class="relative z-20 mt-1 grid gap-x-6 gap-y-4 rounded-lg border border-line bg-panel p-4 shadow-pop sm:grid-cols-2" @keydown.escape="adding = false">
-							<div v-for="[g, items] in grouped" :key="g">
+							<div class="sm:col-span-2">
+								<input ref="pickInput" v-model="pickQ" class="field" placeholder="Find an action or snippet: field, save, approve…" aria-label="Find an action or snippet"
+									role="combobox" aria-controls="step-picks" :aria-expanded="!!picks.length" @keydown="pickKey" />
+								<ul v-if="pickQ.trim()" id="step-picks" class="mt-2 max-h-72 overflow-y-auto" role="listbox">
+									<li v-for="(p, i) in picks" :key="p.key" role="option" :aria-selected="i === pickAt">
+										<button class="flex w-full items-baseline gap-3 rounded-md px-2 py-1.5 text-left" :class="i === pickAt ? 'bg-brand/[0.08]' : 'hover:bg-sunk'" @mouseenter="pickAt = i" @click="p.add()">
+											<span class="shrink-0 text-sm font-medium">{{ p.label }}</span><span class="min-w-0 truncate text-xs text-muted">{{ p.help }}</span>
+										</button>
+									</li>
+									<li v-if="!picks.length" class="px-2 py-1.5 text-sm text-muted">Nothing matches “{{ pickQ.trim() }}”.</li>
+								</ul>
+								<div v-else class="mt-3">
+									<p class="mb-1.5 text-xs font-semibold text-muted">Most used</p>
+									<div class="flex flex-wrap gap-1">
+										<button v-for="a in FREQUENT" :key="a" class="rounded-md border border-brand/30 bg-brand/5 px-2 py-1 text-sm transition-colors hover:border-brand" :title="ACTIONS[a].help" @click="addStep(a)">{{ ACTIONS[a].label }}</button>
+									</div>
+								</div>
+							</div>
+							<div v-for="[g, items] in grouped" v-show="!pickQ.trim()" :key="g">
 								<p class="mb-1.5 text-xs font-semibold text-muted">{{ g }} <span class="font-normal text-faint">{{ GROUP_HINT[g] }}</span></p>
 								<div class="flex flex-wrap gap-1">
 									<button v-for="[a, m] in items" :key="a" class="rounded-md border border-line px-2 py-1 text-sm transition-colors hover:border-brand hover:bg-brand/5" :title="m.help" @click="addStep(a)">{{ m.label }}</button>

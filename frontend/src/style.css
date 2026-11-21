@@ -10,16 +10,16 @@
    one accent (the brand violet) for what is selected, active or focused; status colours only for results. */
 :root {
 	--paper: 255 255 255; --panel: 255 255 255; --menu: 248 248 248; --sunk: 243 243 243; --line: 233 233 233;
-	--ink: 23 23 23; --muted: 102 102 102; --faint: 153 153 153;
-	--brand: 109 74 255; --brand-ink: 255 255 255;
-	--pass: 22 163 74; --fail: 220 38 38; --warn: 217 119 6; --rec: 229 72 77; --run: 36 144 239;
+	--ink: 23 23 23; --muted: 96 96 96; --faint: 104 104 104;
+	--brand: 96 60 235; --brand-ink: 255 255 255;
+	--pass: 19 118 56; --fail: 200 30 30; --warn: 168 76 8; --rec: 229 72 77; --run: 36 144 239;
 	color-scheme: light;
 }
 .dark {
 	--paper: 17 17 17; --panel: 23 23 23; --menu: 20 20 20; --sunk: 38 38 38; --line: 46 46 46;
-	--ink: 240 240 240; --muted: 168 168 168; --faint: 115 115 115;
+	--ink: 240 240 240; --muted: 168 168 168; --faint: 140 140 140;
 	--brand: 155 134 255; --brand-ink: 17 17 17;
-	--pass: 74 222 128; --fail: 248 113 113; --warn: 251 191 36; --rec: 248 113 113; --run: 96 165 250;
+	--pass: 74 222 128; --fail: 248 113 113; --warn: 251 146 60; --rec: 248 113 113; --run: 96 165 250;
 	color-scheme: dark;
 }
 html, body, #app { height: 100%; }
@@ -39,7 +39,7 @@ body { @apply bg-paper text-ink font-sans text-sm antialiased; font-feature-sett
 	.btn-danger { @apply btn bg-fail text-white hover:bg-fail/90; }
 	.icon-btn { @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30; }
 	/* frappe-ui's quiet input: grey fill, no border until focus */
-	.field { @apply h-8 w-full min-w-0 rounded-md border border-transparent bg-sunk px-2.5 text-sm text-ink transition-colors placeholder:text-faint hover:bg-line/70 focus:border-line focus:bg-panel focus:shadow-sm focus:outline-none; }
+	.field { @apply h-8 w-full min-w-0 rounded-md border border-transparent bg-sunk px-2.5 text-sm text-ink transition-colors placeholder:text-faint hover:bg-line/70 focus:border-brand focus:bg-panel focus:outline-none focus:ring-2 focus:ring-brand/20; }
 	.field-mono { @apply field font-mono text-xs; }
 	.label { @apply mb-1.5 block text-xs font-medium text-muted; }
 	.kbd { @apply inline-flex h-5 items-center rounded border border-line bg-sunk px-1.5 font-mono text-2xs text-muted; }

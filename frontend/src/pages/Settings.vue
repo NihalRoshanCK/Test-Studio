@@ -14,7 +14,7 @@ async function load() {
 async function save() {
 	saving.value = true;
 	try {
-		const { mcp_status, run_count, browsers, ffmpeg, ...doc } = s.value;
+		const { mcp_status, run_count, browsers, browser_install, ffmpeg, ...doc } = s.value;
 		await api.save({ ...doc, doctype: "Test Studio Settings", name: "Test Studio Settings" });
 		toast("Settings saved", "success");
 		await load();
@@ -87,15 +87,17 @@ onMounted(load);
 					<p class="border-t border-line px-4 py-3 text-xs text-muted">AI agents (Claude Code or any MCP client) use Test Studio through it. Its API key and token are on the server, in ~/.config/test-studio/mcp.env.</p>
 				</section>
 
-				<section v-if="s.browsers" class="table-card">
+				<section v-if="'browsers' in s" class="table-card">
 					<div class="table-head flex items-center justify-between px-4 py-2.5">Browsers and video
 						<button type="button" class="btn-ghost" :disabled="installing" @click="installBrowsers"><Download class="h-4 w-4" />Install browsers</button></div>
 					<div class="grid gap-2 p-4 sm:grid-cols-4">
-						<p v-for="(ok, b) in s.browsers" :key="b" class="flex items-center gap-1.5 text-sm capitalize" :class="ok ? 'text-pass' : 'text-muted'">
+						<p v-if="!s.browsers" class="flex items-center gap-1.5 text-sm text-warn sm:col-span-3"><CircleAlert class="h-4 w-4" />Could not check the browsers</p>
+						<p v-for="(ok, b) in s.browsers || {}" :key="b" class="flex items-center gap-1.5 text-sm capitalize" :class="ok ? 'text-pass' : 'text-muted'">
 							<component :is="ok ? CircleCheck : CircleAlert" class="h-4 w-4" />{{ b }}</p>
 						<p class="flex items-center gap-1.5 text-sm" :class="s.ffmpeg ? 'text-pass' : 'text-warn'">
 							<component :is="s.ffmpeg ? CircleCheck : CircleAlert" class="h-4 w-4" />MP4 {{ s.ffmpeg ? `(${s.ffmpeg} ffmpeg)` : 'off' }}</p>
 					</div>
+					<p v-if="s.browser_install && !s.browser_install.ok" class="border-t border-line px-4 py-3 text-xs text-fail">The last install failed ({{ s.browser_install.at.slice(0, 16) }}): <span class="font-mono">{{ s.browser_install.error }}</span></p>
 					<p class="border-t border-line px-4 py-3 text-xs text-muted">Browsers download on install and on every migrate. Chromium also needs system libraries: on your own server, run <code>sudo env/bin/python -m playwright install-deps chromium</code> once.</p>
 				</section>
 

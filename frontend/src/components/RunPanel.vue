@@ -57,7 +57,7 @@ const isOpen = (g) => !g.group || g.status === "Failed" || open.value.has(g.top)
 				<button v-if="g.group" class="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-sunk/60" :aria-expanded="isOpen(g)" @click="toggle(g.top)">
 					<ChevronRight class="h-4 w-4 text-faint transition-transform" :class="isOpen(g) && 'rotate-90'" />
 					<span class="h-2 w-2 shrink-0 rounded-full" :class="{ 'bg-pass': g.status === 'Passed', 'bg-fail': g.status === 'Failed', 'bg-warn': g.status === 'Known Issue', 'bg-line': g.status === 'Skipped' }" />
-					<span class="flex-1"><span class="font-medium">{{ g.group }}</span> <span class="text-xs text-faint">{{ g.steps.length }} steps</span></span>
+					<span class="flex-1"><span class="font-medium">{{ g.group }}</span> <span class="text-xs text-faint">{{ g.steps.length }} step{{ g.steps.length === 1 ? '' : 's' }}</span></span>
 					<span class="text-xs tabular-nums text-faint">{{ ms(g.ms) }}</span>
 				</button>
 				<ol v-if="isOpen(g)" :class="g.group && 'ml-6 border-l border-line pl-2'">

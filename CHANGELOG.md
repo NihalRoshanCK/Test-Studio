@@ -11,6 +11,18 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 - Videos are MP4 without a system ffmpeg: the app depends on `imageio-ffmpeg`, which brings one (a GPL build).
   A system ffmpeg is still used first.
 - Chromium's system libraries are listed in `pyproject.toml` for Frappe Cloud deploys.
+- A failed run says what to do next: **Fix step N** opens the editor on the failing step, **Mark as known issue**
+  records the failure as expected, and the report says when the test last passed and whether this failure is new.
+- The add-step picker has a search box (arrows and Enter to add), a *Most used* row, and opens with `/`.
+- A passed run without screenshots shows its slowest steps instead of an empty panel.
+
+### Changed
+- Statuses read at a glance: an Error run is a solid red badge (a crash, not an accepted issue), history bars and dots use
+  the same colours as the badges, and Running and Queued are one *In progress* filter.
+- Text and status labels meet WCAG AA contrast (4.5:1) in light and dark mode; search boxes and title fields show
+  keyboard focus; the run report and the editor header fit a phone screen.
+- Migrate only downloads browsers that are missing (with a 10 minute limit), Settings caches the browser check and
+  shows why the last *Install browsers* failed, and a system ffmpeg without H.264 falls back to the bundled one.
 
 ### Security
 - Tests and the live browser open pages on the suite's own site only: no `file://`, other hosts or internal

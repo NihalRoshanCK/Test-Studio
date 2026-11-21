@@ -5,7 +5,7 @@ import { Film, Search, X } from "lucide-vue-next";
 import StatusBadge from "../components/StatusBadge.vue";
 import { api } from "../api";
 import { toastError } from "../toast";
-import { ago, ms, DONE } from "../format";
+import { ago, ms, DONE, statusTone } from "../format";
 
 const route = useRoute();
 const router = useRouter();
@@ -29,7 +29,7 @@ watch(() => route.query.test, load);
 
 const shown = computed(() => {
 	const n = q.value.trim().toLowerCase();
-	return runs.value.filter((r) => (!status.value || r.status === status.value) && (!n || `${r.title} ${r.suite} ${r.name}`.toLowerCase().includes(n)));
+	return runs.value.filter((r) => matches(r, status.value) && (!n || `${r.title} ${r.suite} ${r.name}`.toLowerCase().includes(n)));
 });
 const finished = computed(() => shown.value.filter((r) => DONE.includes(r.status)));
 const passRate = computed(() => (finished.value.length ? Math.round((100 * finished.value.filter((r) => r.status === "Passed").length) / finished.value.length) : null));
@@ -37,8 +37,10 @@ const median = computed(() => {
 	const d = finished.value.map((r) => r.duration_ms || 0).sort((a, b) => a - b);
 	return d.length ? d[Math.floor(d.length / 2)] : null;
 });
-const filters = ["", "Passed", "Known Issue", "Failed", "Error", "Running", "Queued"];
-const counts = computed(() => Object.fromEntries(filters.map((f) => [f, f ? runs.value.filter((r) => r.status === f).length : runs.value.length])));
+const filters = ["", "Passed", "Known Issue", "Failed", "Error", "In progress"];
+function matches(r, f) { return !f || (f === "In progress" ? !DONE.includes(r.status) : r.status === f); }
+const counts = computed(() => Object.fromEntries(filters.map((f) => [f, runs.value.filter((r) => matches(r, f)).length])));
+const EMPTY = { Passed: "No passed runs.", "Known Issue": "No runs with a known issue.", Failed: "No failed runs.", Error: "No runs broke.", "In progress": "Nothing running or queued." };
 </script>
 
 <template>
@@ -53,17 +55,17 @@ const counts = computed(() => Object.fromEntries(filters.map((f) => [f, f ? runs
 					</p>
 				</div>
 				<dl v-if="finished.length" class="flex gap-6 text-right">
-					<div><dt class="text-xs text-muted">Pass rate</dt><dd class="tnum text-lg font-semibold" :class="passRate === 100 ? 'text-pass' : passRate < 80 ? 'text-fail' : ''">{{ passRate }}%</dd></div>
+					<div title="Passed runs out of finished runs. Known issues count as not passed."><dt class="text-xs text-muted">Pass rate</dt><dd class="tnum text-lg font-semibold" :class="passRate === 100 ? 'text-pass' : passRate < 80 ? 'text-fail' : ''">{{ passRate }}%</dd></div>
 					<div><dt class="text-xs text-muted">Median time</dt><dd class="tnum text-lg font-semibold">{{ ms(median) }}</dd></div>
 				</dl>
 			</div>
 
-			<div class="mt-5 grid grid-cols-3 overflow-hidden rounded-lg border border-line lg:grid-cols-7" role="tablist" aria-label="Filter by result">
-				<button v-for="f in filters" :key="f" role="tab" :aria-selected="status === f"
+			<div class="mt-5 grid grid-cols-3 overflow-hidden rounded-lg border border-line lg:grid-cols-6" role="group" aria-label="Filter by result">
+				<button v-for="f in filters" :key="f" :aria-pressed="status === f"
 					class="relative border-line px-4 py-3 text-left transition-colors [&:not(:first-child)]:border-l"
 					:class="status === f ? 'bg-sunk/70 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand' : 'hover:bg-sunk/40'" @click="status = f">
-					<span class="flex items-center gap-1.5 text-xs text-muted"><span v-if="f" class="h-1.5 w-1.5 rounded-full" :class="{ 'bg-pass': f === 'Passed', 'bg-fail': f === 'Failed', 'bg-warn': f === 'Known Issue', 'bg-warn': f === 'Error', 'bg-run': f === 'Running', 'bg-faint': f === 'Queued' }" />{{ f || 'All runs' }}</span>
-					<span class="tnum mt-0.5 block text-lg font-semibold">{{ counts[f] }}</span>
+					<span class="flex items-center gap-1.5 text-xs text-muted"><span v-if="f" class="h-1.5 w-1.5 rounded-full" :class="f === 'In progress' ? 'bg-run' : `bg-${statusTone(f)}`" />{{ f || 'All runs' }}</span>
+					<span class="tnum mt-0.5 block text-lg font-semibold" :class="!counts[f] && status !== f && 'text-faint'">{{ counts[f] }}</span>
 				</button>
 			</div>
 			<div class="mt-4 flex flex-wrap items-center gap-2">
@@ -94,7 +96,7 @@ const counts = computed(() => Object.fromEntries(filters.map((f) => [f, f ? runs
 					</tbody>
 				</table>
 				<div v-if="loading" class="space-y-2 p-4"><div v-for="i in 6" :key="i" class="h-8 animate-pulse rounded bg-sunk" /></div>
-				<p v-else-if="!shown.length" class="px-4 py-12 text-center text-muted">No runs{{ status ? ` with status ${status}` : '' }} yet. Open a test and press Run.</p>
+				<p v-else-if="!shown.length" class="px-4 py-12 text-center text-muted">{{ q.trim() ? 'No runs match your filter.' : status ? EMPTY[status] : 'No runs yet. Open a test and press Run.' }}</p>
 			</div>
 		</div>
 	</div>
