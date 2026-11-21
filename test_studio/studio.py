@@ -27,7 +27,7 @@ SESSION_CMDS = {
 	"click", "type", "press", "goto", "scroll", "back", "forward", "reload", "select",
 	"highlight", "mode", "record", "stop",
 }
-DEBUG_CMDS = {"continue", "step", "stop"}
+DEBUG_CMDS = {"continue", "step", "stop", "check"}
 
 # Collects selector candidates for the element at (x, y), or the focused element when no point is given.
 ELEMENT_INFO_JS = r"""
@@ -237,6 +237,29 @@ def _start_screencast(page, run_name, state):
 	return cdp
 
 
+MARK_JS = "(els) => els.forEach((e) => { e.style.outline = '3px solid #16a34a'; e.style.outlineOffset = '1px'; e.dataset.tsChecked = 1; })"
+UNMARK_JS = "() => document.querySelectorAll('[data-ts-checked]').forEach((e) => { e.style.outline = ''; e.style.outlineOffset = ''; delete e.dataset.tsChecked; })"
+
+
+def check_selectors(page, selectors):
+	"""{step_no: selector} -> {step_no: matches on the paused page, "vars" (uses {{variables}}) or "bad: why"}.
+	The matches are outlined, so the next frame shows them."""
+	_safe(lambda: page.evaluate(UNMARK_JS), None)
+	out = {}
+	for no, sel in list(selectors.items())[:200]:
+		if "{{" in (sel or ""):
+			out[no] = "vars"
+			continue
+		try:
+			loc = page.locator(sel)
+			out[no] = loc.count()
+			if out[no]:
+				loc.evaluate_all(MARK_JS)
+		except Exception as e:
+			out[no] = "bad: " + str(e).splitlines()[0][:120]
+	return out
+
+
 def make_run_live(run_name, debug=False, breakpoints=()):
 	bps, hit = {str(b) for b in breakpoints or ()}, set()
 	state = {"stepping": bool(debug) and not bps, "seq": 0, "sent": 0.0, "cast": None}
@@ -253,7 +276,11 @@ def make_run_live(run_name, debug=False, breakpoints=()):
 			return None
 		hit.add(top)
 		_set("run", run_name, {"paused_at": no})
-		cmd = _next_cmd("run", run_name, timeout=IDLE_TIMEOUT)
+		while (cmd := _next_cmd("run", run_name, timeout=IDLE_TIMEOUT)) and cmd.get("type") == "check":
+			_set("run", run_name, {"paused_at": no, "checked": check_selectors(page, cmd.get("selectors") or {})})
+			state["seq"] += 1
+			push_frame("run", run_name, page, state["seq"])  # with what was found outlined
+		_safe(lambda: page.evaluate(UNMARK_JS), None)
 		_set("run", run_name, {"paused_at": None})
 		action = (cmd or {}).get("type", "stop")  # timeout = stop
 		state["stepping"] = action == "step"
@@ -494,17 +521,19 @@ def run_poll(run, since=0):
 		"trace": doc.trace,
 		"steps": [s.as_dict() for s in doc.steps],
 		"paused_at": _get("run", run).get("paused_at"),
+		"checked": _get("run", run).get("checked") if _get("run", run).get("paused_at") else None,
 		"frame": frame if frame.get("seq", 0) > int(since or 0) else None,
 	}
 
 
 @frappe.whitelist()
-def debug_cmd(run, command):
+def debug_cmd(run, command, selectors=None):
+	"""continue / step / stop a paused run; check counts {step_no: selector} on the paused page."""
 	cmd = command
 	frappe.has_permission("Test Run", "write", run, throw=True)
 	if cmd not in DEBUG_CMDS:
 		frappe.throw("Unknown command")
-	send_cmd("run", run, {"type": cmd})
+	send_cmd("run", run, {"type": cmd, "selectors": frappe.parse_json(selectors) if selectors else {}} if cmd == "check" else {"type": cmd})
 
 
 @frappe.whitelist()
@@ -535,7 +564,7 @@ def get_tree():
 def snippet_usage(name):
 	"""Tests and snippets that run this snippet."""
 	frappe.has_permission("Test Snippet", "read", name, throw=True)
-	rows = frappe.get_all("Test Step", filters={"action": "run_snippet", "snippet": name}, fields=["parent", "parenttype"], distinct=True)
+	rows = frappe.get_all("Test Step", or_filters={"snippet": name, "else_snippet": name}, fields=["parent", "parenttype"], distinct=True)
 	titles = dict(frappe.get_all("Test Case", fields=["name", "title"], as_list=True))
 	return [{"doctype": r.parenttype, "name": r.parent, "title": titles.get(r.parent, r.parent)} for r in rows
 		if "snippet-run" not in (frappe.db.get_value("Test Case", r.parent, "tags_text") or "")]
@@ -556,11 +585,11 @@ def rename_snippet(name, new_name):
 def snippet_inputs(names):
 	"""{snippet: [variables its steps use]}, following nested snippets: what a block needs to be given."""
 	rows = frappe.get_all("Test Step", filters={"parenttype": "Test Snippet", "parent": ["in", names]},
-		fields=["parent", "selector", "value", "snippet", "action"], order_by="idx asc") if names else []
+		fields=["parent", "selector", "value", "snippet", "else_snippet", "action"], order_by="idx asc") if names else []
 	direct, calls = {n: [] for n in names}, {n: [] for n in names}
 	for r in rows:
-		if r.action == "run_snippet" and r.snippet:
-			calls[r.parent].append(r.snippet)
+		if r.action in ("run_snippet", "if"):
+			calls[r.parent].extend(x for x in (r.snippet, r.else_snippet) if x)
 		for text in (r.selector, r.value):
 			for var in engine.VAR_RE.findall(text or ""):
 				if var not in direct[r.parent]:
@@ -602,7 +631,7 @@ def get_run(name):
 
 # what copy_suite may change on the copy; anything else in `settings` is ignored
 SUITE_SETTINGS = ("base_url", "browser", "headless", "default_timeout_ms", "viewport_width", "viewport_height",
-	"record_trace", "record_video", "presentation_mode", "demo_mode", "hide_captions", "screenshot_each_step", "read_only")
+	"record_trace", "record_video", "presentation_mode", "demo_mode", "hide_captions", "screenshot_each_step", "read_only", "clean_up")
 
 
 @frappe.whitelist(methods=["POST"])

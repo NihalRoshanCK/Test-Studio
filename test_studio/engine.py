@@ -9,7 +9,7 @@ import re
 import shutil
 import tempfile
 import time
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 from test_studio import vocab
 
@@ -76,6 +76,9 @@ def blocked_call(method, url, allow=()):
 
 # ---------- self-healing selectors ----------
 # Only actions that act on an element; an assertion is never healed (that would hide a real failure).
+IF_CHECKS = ("assert_visible", "assert_hidden", "assert_text", "assert_value", "assert_count", "assert_url", "assert_title",
+	"expect_value", "expect_status")
+IF_WAIT_MS = 3000  # how long an If's check waits for its answer, unless the step sets its own timeout
 HEAL_ACTIONS = {"click", "dblclick", "fill", "type", "press", "select", "check", "uncheck", "hover", "upload"}
 
 FINGERPRINT_JS = r"""
@@ -135,16 +138,29 @@ def snippet_inputs(step):
 	return {str(k): str(v) for k, v in data.items() if str(v) != ""} if isinstance(data, dict) else {}
 
 
-def expand_steps(steps, load_snippet, _depth=0, _prefix="", _inputs=None):
+def expand_steps(steps, load_snippet, _depth=0, _prefix="", _inputs=None, _first=1):
 	"""Flatten run_snippet steps into [(step_no, step_dict)]. load_snippet(name) -> list of step dicts.
 
-	Sub-steps carry `_params`: the inputs given where the snippet is used (inner uses win)."""
+	Sub-steps carry `_params`: the inputs given where the snippet is used (inner uses win).
+	An `if` step is followed by both its branches (Then, then Else, numbered on under it); their steps carry
+	`_branches` [(if_step_no, "then" | "else"), ...] and run only when every If they sit under went their way."""
 	if _depth > MAX_SNIPPET_DEPTH:
 		raise StepError("Snippets nested too deep (possible cycle)")
 	out = []
-	for i, step in enumerate(steps, 1):
+	for i, step in enumerate(steps, _first):
 		no = f"{_prefix}{i}"
-		if step.get("action") == "run_snippet":
+		if step.get("action") == "if":
+			out.append((no, {**step, "_params": _inputs} if _inputs else step))
+			n = 0
+			for side, name in (("then", step.get("snippet")), ("else", step.get("else_snippet"))):
+				if not name:
+					continue
+				inner = load_snippet(name)
+				sub = expand_steps(inner, load_snippet, _depth + 1, f"{no}.", _inputs, n + 1)
+				n += len(inner)
+				out.extend((m, {**st, "_group": st.get("_group") or name, "_branches": [(no, side), *(st.get("_branches") or [])]})
+					for m, st in sub)
+		elif step.get("action") == "run_snippet":
 			if not step.get("snippet"):
 				raise StepError(f"Step {no}: run_snippet needs a snippet")
 			inputs = {**(_inputs or {}), **snippet_inputs(step)}
@@ -235,6 +251,7 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 	match action:
 		case "goto":
 			page.goto(resolve_url(base_url, sel or val), timeout=timeout)
+			_signed_in(page, sel or val)
 		case "click":
 			need_sel().click(timeout=timeout)
 		case "dblclick":
@@ -288,6 +305,8 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 			variables[_var_name(val)] = (el.input_value(timeout=timeout) if tag in ("INPUT", "TEXTAREA", "SELECT") else el.inner_text(timeout=timeout)).strip()
 		case "store_value":
 			variables[_var_name(val)] = _plain(_read_value(page, sel, timeout)["value"])
+		case "store_record":
+			variables[_var_name(val)] = _read_record(page, base_url, sel, timeout)
 		case "expect_value":
 			_expect_value(page, sel, val, timeout)
 		case "screenshot":
@@ -304,6 +323,7 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 			page.goto(resolve_url(base_url, "/login"), timeout=timeout)
 		case "new_doc":
 			page.goto(resolve_url(base_url, f"/desk/{slug(val or sel)}/new"), timeout=timeout)
+			_signed_in(page, "")
 			_wait_form(page, timeout)
 		case "set_field":
 			frappe_set_field(page, sel, val, timeout)
@@ -315,6 +335,16 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 			expect(page.locator(STATUS).filter(has_text=val or sel).first).to_be_visible(timeout=timeout)
 		case "create_from":
 			frappe_create_from(page, val or sel, timeout)
+		case "if":  # the check, answered quietly: True / False picks the branch (see run_case)
+			check = step.get("check")
+			if check not in IF_CHECKS:
+				raise StepError(f"If needs a check, one of: {', '.join(IF_CHECKS)}")
+			try:
+				run_step(page, {**step, "action": check, "timeout_ms": step.get("timeout_ms") or IF_WAIT_MS},
+					variables, base_url, default_timeout, login)
+				return True
+			except Exception:
+				return False
 		case _:
 			raise StepError(f"Unknown action {action}")
 
@@ -622,8 +652,10 @@ def _status(page):
 		return ""
 
 
-def _wait_until(page, done, what, timeout):
-	end = time.monotonic() + timeout / 1000
+def _wait_until(page, done, what, timeout, confirm=False):
+	"""Wait for done(); a red dialog fails the step. confirm: answer Yes to a question the action asks on its way
+	(a save's "Posting Date will change to today... Are you sure?")."""
+	end, said = time.monotonic() + timeout / 1000, None
 	while time.monotonic() < end:
 		if done():  # success first: a notice shown after it (e.g. "Email sent to ...") is information, not failure
 			page.wait_for_timeout(800)
@@ -632,29 +664,44 @@ def _wait_until(page, done, what, timeout):
 				page.keyboard.press("Escape")
 			return
 		msg = screen_message(page)
+		yes = page.locator('.modal.show button:has-text("Yes")')
+		if confirm and msg and yes.count() and yes.first.is_visible():
+			page.wait_for_timeout(1200)  # readable in the video
+			yes.first.click()
+			page.wait_for_timeout(300)
+			continue
 		if msg and "are you sure" not in msg.lower():
 			# Frappe marks errors red (orange: warnings); a blue or green notice ("Claim Approved") is information
 			notice = page.locator(".modal.show .modal-header .indicator:is(.blue, .green, .gray)")
 			if not (notice.count() and notice.first.is_visible()):
 				raise StepError(f"{what} failed: {msg}")
+			said = msg  # a server error can come as a blue "Message" too: if nothing finishes, this is why
 			page.wait_for_timeout(1500)  # readable in the video
 			page.keyboard.press("Escape")
 			continue
 		page.wait_for_timeout(200)
-	raise StepError(f"{what} did not finish in {timeout} ms")
+	raise StepError(f"{what} did not finish in {timeout} ms" + (f". The site said: {said}" if said else ""))
 
 
 def frappe_save(page, timeout):
 	saved = lambda: "/new-" not in page.url and "Not Saved" not in _status(page)
-	for _ in range(2):  # a keypress can be lost while a field's dropdown has focus: leave the field, then retry once
+	# a keypress can be lost (a field's dropdown has focus, a form still settling): leave the field and press
+	# Ctrl+S, then click the form's Save button, then ask the form itself
+	tries = (lambda: page.keyboard.press("Control+s"),
+		lambda: page.locator(".page-head:visible .primary-action").first.click(timeout=3000),
+		lambda: page.evaluate("() => { window.cur_frm?.save(); }"))  # not awaited: a save held by a dialog never settles
+	for attempt in tries:
 		page.evaluate("() => document.activeElement?.blur()")
-		page.keyboard.press("Control+s")
 		try:
-			return _wait_until(page, saved, "Save", min(timeout, 6000))
+			attempt()
+		except Exception:
+			continue
+		try:
+			return _wait_until(page, saved, "Save", min(timeout, 6000), confirm=True)
 		except StepError as e:
-			if "did not finish" not in str(e):
+			if "did not finish" not in str(e) or "The site said" in str(e):
 				raise
-	_wait_until(page, saved, "Save", timeout)
+	_wait_until(page, saved, "Save", timeout, confirm=True)
 
 
 def frappe_workflow(page, action_name, timeout):
@@ -918,7 +965,7 @@ def _frappe_target(page, action, key):
 	return None
 
 
-BACKSTAGE = {"store_url", "store_text", "store_value", "wait", "press", "wait_for"}  # bookkeeping a viewer needn't read
+BACKSTAGE = {"store_url", "store_text", "store_value", "store_record", "wait", "press", "wait_for"}  # bookkeeping a viewer needn't read
 CLICKED = {"click", "dblclick", "check", "uncheck", "select"}
 
 
@@ -984,6 +1031,109 @@ def _failure_words(msg):
 	return " · ".join(dict.fromkeys(x for x in (lines[0] if lines else "", actual) if x))[:300]
 
 
+RECORD_RE = re.compile(r"^\s*([^.\[\]]+?)\s*\.\s*(\w+)\s*(?:\[(.*)\])?\s*$")
+RECORD_FILTER_RE = re.compile(r"^\s*(\w+)\s*(>=|<=|!=|=|>|<|\s(?:not like|like|not in|in)\s)\s*(.*?)\s*$", re.I)
+
+
+def record_query(sel):
+	"""'Bin.item_code[warehouse=Stores, actual_qty>0, item_code like ITEM-0%]' -> doctype, field, filters.
+	Filters are split at commas; an `in` list is split at |."""
+	m = RECORD_RE.match(sel or "")
+	if not m:
+		raise StepError(f"store_record needs Doctype.field[filter, ...], e.g. Bin.item_code[actual_qty>0], not '{sel}'")
+	filters = []
+	for part in filter(str.strip, (m.group(3) or "").split(",")):
+		f = RECORD_FILTER_RE.match(part)
+		if not f:
+			raise StepError(f"Cannot read the filter '{part.strip()}': use field=value, field>0, or field like A%")
+		op = f.group(2).strip().lower()
+		filters.append([f.group(1), op, f.group(3).split("|") if op.endswith("in") else f.group(3)])
+	return m.group(1).strip(), m.group(2), filters
+
+
+def _read_record(page, base_url, sel, timeout):
+	"""One field of the oldest record that matches, read through the run's own session (its user's permissions)."""
+	doctype, field, filters = record_query(sel)
+	r = page.request.get(resolve_url(base_url, "/api/method/frappe.client.get_list"), timeout=timeout, params={
+		"doctype": doctype, "fields": json.dumps([field]), "filters": json.dumps(filters),
+		"order_by": "creation asc", "limit_page_length": 1})
+	if not r.ok:
+		try:
+			msg = json.loads(json.loads(r.json().get("_server_messages") or "[]")[0])["message"]
+		except Exception:
+			msg = r.status_text
+		raise StepError(f"Could not read {doctype}: {re.sub('<[^>]+>', '', str(msg))}")
+	rows = r.json().get("message") or []
+	if not rows:
+		raise StepError(f"No {doctype} matches {sel}")
+	return _plain(rows[0].get(field))
+
+
+def _note_created(resp, created):
+	"""Remember a document the page saved for the first time (Frappe's savedocs with a new, __islocal doc)."""
+	try:
+		if "frappe.desk.form.save.savedocs" not in resp.url or not resp.ok:
+			return
+		raw = resp.request.post_data or ""
+		try:
+			doc = json.loads(raw)["doc"]
+		except ValueError:
+			doc = parse_qs(raw).get("doc", ["{}"])[0]
+		if not json.loads(doc if isinstance(doc, str) else json.dumps(doc)).get("__islocal"):
+			return
+		out = resp.json()["docs"][0]
+		if [out["doctype"], out["name"]] not in created:
+			created.append([out["doctype"], out["name"]])
+	except Exception:
+		pass  # never let bookkeeping break a step
+
+
+def _clean_up(page, base_url, created, timeout):
+	"""Cancel (when submitted) and delete what the run created, newest first, through the run's own session.
+	Returns what is left, each with the site's reason: links from documents the site made itself (ledger
+	entries, a warranty) or a user who may not cancel or delete."""
+	try:
+		token = page.evaluate("() => window.frappe?.csrf_token || window.csrf_token || ''")
+	except Exception:
+		token = ""
+	if not token or token == "None":
+		m = re.search(r"csrf_token\s*=\s*['\"]([^'\"]+)", page.request.get(resolve_url(base_url, "/desk"), timeout=timeout).text())
+		token = m.group(1) if m else ""
+	api = lambda method: resolve_url(base_url, f"/api/method/{method}")
+
+	def why(r):
+		try:
+			body = r.json()
+			msgs = [json.loads(m).get("message", "") for m in json.loads(body.get("_server_messages") or "[]")]
+			return re.sub(r"<[^>]+>", "", " ".join(msgs) or str(body.get("exception") or r.status_text))[:200]
+		except Exception:
+			return r.status_text
+
+	left = []
+	for doctype, name in reversed(created):
+		head = {"X-Frappe-CSRF-Token": token}
+		r = page.request.get(api("frappe.client.get_value"), timeout=timeout,
+			params={"doctype": doctype, "filters": json.dumps({"name": name}), "fieldname": "docstatus"})
+		if r.ok and not (r.json().get("message") or {}):
+			continue  # already gone (deleted with its parent, or by a later step)
+		if r.ok and (r.json().get("message") or {}).get("docstatus") == 1:
+			r = page.request.post(api("frappe.client.cancel"), timeout=timeout, headers=head, form={"doctype": doctype, "name": name})
+			if not r.ok:
+				left.append(f"{doctype} {name}: could not cancel: {why(r)}")
+				continue
+		r = page.request.post(api("frappe.client.delete"), timeout=timeout, headers=head, form={"doctype": doctype, "name": name})
+		if not r.ok:
+			left.append(f"{doctype} {name}: {why(r)}")
+	return left
+
+
+def _signed_in(page, target):
+	"""A page that sent the browser to the login screen fails the step at once, not after its timeout."""
+	if urlparse(page.url).path.rstrip("/") == "/login" and "/login" not in (target or ""):
+		raise StepError("Not signed in: the site sent the browser to its login page. Add a login step, "
+			"or a Run As user in the test's settings.")
+
+
 def run_case(steps, variables, secrets, settings, on_step, live=None):
 	"""Run flattened steps in a fresh browser context.
 
@@ -1035,9 +1185,13 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 		if session:
 			ctx.add_cookies([{"name": "sid", "value": session["sid"], "url": resolve_url(settings.get("base_url"), "/")}])
 		page = ctx.new_page()
+		created = []  # [doctype, name] of new documents the run saved, for clean_up
+		if settings.get("clean_up") and not settings.get("read_only"):
+			page.on("response", lambda r: _note_created(r, created))
 		video_t0 = time.monotonic()  # the page's video starts with the page
 		pointer = [size["width"] / 2, size["height"] / 2]  # where the drawn pointer is (presentation mode)
 		stop, skip_row = False, None  # a failed data row skips the rest of that row only
+		taken = {}  # If step_no -> "then" | "else"
 		default_timeout = settings.get("default_timeout_ms") or 10000
 		try:
 			for no, step in steps:
@@ -1051,6 +1205,9 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						result["value"] = mask(substitute(step.get("value"), step_scope(step, variables)), secrets)[:140]
 					except StepError:
 						result["value"] = step.get("value") or ""
+				if any(taken.get(n) != side for n, side in step.get("_branches") or ()):  # the If went the other way
+					on_step({**result, "status": "Skipped", "duration_ms": 0}, None)
+					continue
 				if not stop and live and live("before", no, page) == "stop":
 					stop = True
 				if stop or (skip_row is not None and step.get("_row_no") == skip_row):
@@ -1064,12 +1221,17 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					result["video_at_ms"] = int((t0 - video_t0) * 1000)  # where this step starts in the video
 				timeout = step_timeout(step, default_timeout)
 				if present:
+					try:  # a note may use {{variables}} and snippet inputs: "The {{approver}} approves the {{what}}"
+						note = mask(substitute(step.get("note"), step_scope(step, variables)), secrets) if step.get("note") else ""
+					except StepError:
+						note = step.get("note") or ""
+					step = {**step, "note": note}
 					shown_step = {**step, "selector": result["target"], "value": result.get("value", "")}
 					caption = (settings.get("caption_title") or "", f"Step {no} of {total}: {vocab.sentence(shown_step)}",
 						step.get("note") or "")
 					if demo and step.get("note"):  # an audience reads the plain words, not the selector
 						caption = (caption[0], f"Step {no} of {total}: {step['note']}", "")
-					elif demo and step["action"] in BACKSTAGE and last_caption:  # nothing to show: keep the story going
+					elif step["action"] in BACKSTAGE and not step.get("note") and last_caption:  # nothing to show: keep the story going
 						caption = last_caption
 					last_caption = caption
 					if step["action"] == "wait" and step.get("note"):  # a held screen: the note is the whole message
@@ -1082,8 +1244,12 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					fp = _fingerprint(page, step, variables, timeout)
 					if fp is False:  # already waited the full timeout; don't wait again in run_step
 						raise StepError(f"Timed out after {timeout / 1000:.0f}s waiting for {result['target']}")
-					run_step(page, {**step, "_typed_ms": DEMO_TYPE_DELAY_MS} if demo and step["action"] == "fill" else step,
+					answer = run_step(page, {**step, "_typed_ms": DEMO_TYPE_DELAY_MS} if demo and step["action"] == "fill" else step,
 						variables, settings.get("base_url"), default_timeout, settings.get("login_session"))
+					if step["action"] == "if":
+						taken[no] = "then" if answer else "else"
+						ran = step.get("snippet") if answer else step.get("else_snippet")
+						result["value"] = f"{'Yes' if answer else 'No'}: " + (f"run {ran}" if ran else "nothing to run")
 					if present:  # a navigation wipes the caption; draw it again with what the step saw, then let the viewer read it
 						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
 						if step["action"] == "expect_status":  # the pill that matched
@@ -1091,6 +1257,8 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						seen = _observed(checked, step["action"]) if checked is not None else ""
 						if step["action"] in VALUE_ACTIONS:
 							checked, seen = value_target(page, result["target"])
+						if step["action"] == "if":
+							checked, seen = None, result["value"]
 						if step["action"] in CLICKED and checked is None:
 							page.wait_for_timeout(600)  # the click ring finishes where it landed before the page zooms out
 						_present(page, *caption, checked, "✓ Passed" + (f": {seen}" if seen else ""), "pass", every=True,
@@ -1102,8 +1270,12 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					took = time.monotonic() - t0
 					if step.get("known_issue"):
 						result["error"] = "Known failure no longer happens: clear Known Failure on this step"
-					elif step["action"] != "wait" and took > 0.7 * timeout / 1000:
+					elif step["action"] not in ("wait", "if") and took > 0.7 * timeout / 1000:
 						result["error"] = f"Slow: took {took:.1f}s of its {timeout / 1000:.0f}s timeout"
+					if step["action"] == "if" and step.get("expect") and not result["value"].startswith(step["expect"]):
+						result.update(status="Known Issue", error=f"Expected {step['expect']}: this time the answer was the other one")
+						if status == "Passed":
+							status = "Known Issue"
 					if settings.get("screenshot_each_step") or step["action"] == "screenshot":
 						shot = page.screenshot()
 				except Exception as e:
@@ -1153,6 +1325,13 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 				on_step(result, shot)
 				if live:
 					live("after", no, page)
+			if created:
+				t0 = time.monotonic()
+				left = _clean_up(page, settings.get("base_url"), created, default_timeout)
+				on_step({"step_no": str(total + 1), "action": "clean_up", "group": "", "status": "Passed",
+					"target": f"{len(created) - len(left)} of {len(created)} documents",
+					"error": ("Left on the site:\n" + "\n".join(left)) if left else None,
+					"duration_ms": int((time.monotonic() - t0) * 1000)}, None)
 			if live:
 				live("done", None, page)
 		finally:

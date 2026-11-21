@@ -85,6 +85,13 @@ const { s: session, start: startSession, stop: stopSession, cmd, setMode, setRec
 	onSelect(prompt) { dialog.value = { type: "select", prompt, value: prompt.options[0]?.value }; },
 });
 const { r: run, start: startRun, follow: followRun, debug, clear: clearRun } = useRun(() => loadTree());
+// steps that act on an element by selector: the debugger can count each on the paused page
+const ON_ELEMENT = new Set(["click", "dblclick", "fill", "type", "select", "check", "uncheck", "hover", "upload", "wait_for",
+	"assert_visible", "assert_hidden", "assert_text", "assert_value", "assert_count", "store_text"]);
+function checkSelectors() {
+	const sels = Object.fromEntries(steps.value.map((st, i) => [String(i + 1), st]).filter(([, st]) => ON_ELEMENT.has(st.action) && st.selector).map(([no, st]) => [no, st.selector]));
+	debug("check", sels);
+}
 const runBefore = ref("");
 const usage = ref([]);
 watch(() => doc.value?.name, async (n) => { usage.value = []; if (n && kind.value === "snippet") try { usage.value = await api.snippetUsage(n); } catch { /* optional */ } });
@@ -209,7 +216,8 @@ async function loadLastRun() {
 }
 function patch(i, change) {
 	Object.assign(doc.value.steps[i], change);
-	if ("action" in change && change.action !== "run_snippet") doc.value.steps[i].snippet = null;
+	if ("action" in change && !["run_snippet", "if"].includes(change.action)) doc.value.steps[i].snippet = null;
+	if ("action" in change && change.action !== "if") Object.assign(doc.value.steps[i], { check: null, else_snippet: null, expect: null });
 	markDirty();
 }
 function focusRow(i) { requestAnimationFrame(() => document.querySelector(`#steps > li:nth-child(${i + 1}) select`)?.focus()); }
@@ -603,7 +611,7 @@ const modeHint = {
 					<p class="mb-3 flex items-center justify-between px-3 text-xs text-muted"><span>{{ steps.length }} steps<template v-if="kind === 'case' && rowCount"> · <button class="text-brand hover:underline" @click="openRows">runs once per data row ({{ rowCount }})</button></template><template v-if="kind === 'case' && doc.keep_going"> · keeps going after a failure</template><template v-if="bps.size"> · {{ bps.size }} breakpoint{{ bps.size > 1 ? 's' : '' }}</template></span><span class="max-md:hidden">↑↓ move · Alt+↑↓ reorder · Del delete · Ctrl+D duplicate · click a number to set a breakpoint</span></p>
 					<ol id="steps" class="space-y-1.5">
 						<StepRow v-for="(st, i) in steps" :key="keyOf(st)" :step="st" :index="i" :selected="activeRow === i"
-							:breakpoint="bps.has(String(i + 1))" :result="results[String(i + 1)]" :running="runningIndex === i" :paused="pausedIndex === i"
+							:breakpoint="bps.has(String(i + 1))" :result="results[String(i + 1)]" :check="run.checked?.[String(i + 1)]" :running="runningIndex === i" :paused="pausedIndex === i"
 							:expanded="expanded.has(i)" @select="select(i)" @toggle-bp="toggleBp(i)" @duplicate="duplicate(i)" @remove="remove(i)"
 							@dragstart="dragFrom = i" @drop="drop(i)" @toggle-expand="toggleExpand(i)" @insert-before="activeRow = i - 1 < 0 ? null : i - 1; insertAt = i; adding = true">
 							<ol v-if="expanded.has(i)" class="mb-2 ml-[88px] mt-1 space-y-0.5 border-l-2 border-brand/20 pl-4">
@@ -687,7 +695,7 @@ const modeHint = {
 					</div>
 				</template>
 				<BrowserStage v-show="tab === 'browser'" class="h-full" :session="session" :run="run" :total="steps.length" :wide="wide" :has-test="!!doc" :selected="selectedStep"
-					@start="openBrowser" @stop="stopSession" @cmd="cmd" @mode="setMode" @debug="debug" @wide="wide = !wide"
+					@start="openBrowser" @stop="stopSession" @cmd="cmd" @mode="setMode" @debug="(c) => c === 'check' ? checkSelectors() : debug(c)" @wide="wide = !wide"
 					@select-step="selectedStep = $event; activeRow = parseInt($event, 10) - 1">
 					<template #status>
 						<div v-if="statusMsg" :class="{ 'text-pass': statusMsg.tone === 'pass', 'text-warn': statusMsg.tone === 'warn' }">

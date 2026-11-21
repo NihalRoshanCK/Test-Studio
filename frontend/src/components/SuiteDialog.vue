@@ -59,6 +59,7 @@ async function save() {
 				<label class="flex items-center gap-2"><input v-model="d.screenshot_each_step" type="checkbox" :true-value="1" :false-value="0" class="accent-[rgb(var(--brand))]" />Screenshot after every step</label>
 				<label class="flex items-center gap-2"><input v-model="d.keep_going" type="checkbox" :true-value="1" :false-value="0" class="accent-[rgb(var(--brand))]" />Keep going after a failure (run every step)</label>
 				<label class="flex items-start gap-2"><input v-model="d.read_only" type="checkbox" :true-value="1" :false-value="0" class="mt-1 accent-[rgb(var(--brand))]" /><span>Read-only: block saves, submits, deletes and other writes from the browser<span class="block text-xs text-muted">For running against a live site. Blocked calls are listed on the step.</span></span></label>
+				<label v-if="!d.read_only" class="flex items-start gap-2"><input v-model="d.clean_up" type="checkbox" :true-value="1" :false-value="0" class="mt-1 accent-[rgb(var(--brand))]" /><span>Clean up after each run<span class="block text-xs text-muted">For test copies: cancel and delete the documents each run saved. What the site made on its own, and what still links to it, stays and is listed on the run.</span></span></label>
 			</div>
 			<div class="grid gap-4 sm:grid-cols-[1fr_1fr_1fr_2fr]">
 				<label><span class="label">Run automatically</span>

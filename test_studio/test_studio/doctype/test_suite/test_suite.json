@@ -26,6 +26,7 @@
   "hide_captions",
   "screenshot_each_step",
   "keep_going",
+  "clean_up",
   "read_only",
   "read_only_allow",
   "variables_section",
@@ -143,6 +144,13 @@
    "fieldtype": "Check",
    "label": "Keep Going After a Failure",
    "description": "Run every step of every test even after one fails; the run still ends Failed."
+  },
+  {
+   "fieldname": "clean_up",
+   "fieldtype": "Check",
+   "label": "Clean Up After Each Run",
+   "depends_on": "eval:!doc.read_only",
+   "description": "For test copies: cancel and delete the documents each run saved, newest first. Documents the site made on its own (ledger entries, a warranty) and ones they still link to stay; the run lists them."
   },
   {
    "fieldname": "read_only",

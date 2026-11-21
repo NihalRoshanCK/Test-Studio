@@ -13,6 +13,26 @@ PAGE = """<html><head><title>Demo Shop</title></head><body>
 
 
 class TestPure(unittest.TestCase):
+	def test_if_expands_both_branches(self):
+		snips = {"A": [{"action": "click", "selector": "#a"}, {"action": "click", "selector": "#b"}],
+			"B": [{"action": "if", "check": "assert_visible", "selector": "#x", "snippet": "A"}]}
+		flat = engine.expand_steps([{"action": "goto", "selector": "/"},
+			{"action": "if", "check": "assert_visible", "selector": "#ok", "snippet": "A", "else_snippet": "B"}], snips.get)
+		self.assertEqual([n for n, _ in flat], ["1", "2", "2.1", "2.2", "2.3", "2.3.1", "2.3.2"])
+		branches = {n: st.get("_branches") for n, st in flat}
+		self.assertEqual(branches["2.1"], [("2", "then")])
+		self.assertEqual(branches["2.3"], [("2", "else")])
+		self.assertEqual(branches["2.3.1"], [("2", "else"), ("2.3", "then")])
+
+	def test_record_query(self):
+		self.assertEqual(engine.record_query("Bin.item_code[warehouse=Stores - DEMO, actual_qty>0, item_code like ITEM-0%]"),
+			("Bin", "item_code", [["warehouse", "=", "Stores - DEMO"], ["actual_qty", ">", "0"], ["item_code", "like", "ITEM-0%"]]))
+		self.assertEqual(engine.record_query("Sales Order.name[status in Draft|To Deliver]"),
+			("Sales Order", "name", [["status", "in", ["Draft", "To Deliver"]]]))
+		self.assertEqual(engine.record_query("Item.name"), ("Item", "name", []))
+		with self.assertRaises(engine.StepError):
+			engine.record_query("no field here")
+
 	def test_substitute(self):
 		self.assertEqual(engine.substitute("hi {{ name }}!", {"name": "Bo"}), "hi Bo!")
 		with self.assertRaises(engine.StepError):
@@ -99,6 +119,24 @@ class TestBrowser(unittest.TestCase):
 			)
 		self.video = video
 		return status, error, trace, results
+
+	def test_if_runs_one_branch(self):
+		snips = {"Log in": [{"action": "fill", "selector": "#user", "value": "bo"}, {"action": "click", "selector": "text=Login"}],
+			"Never": [{"action": "assert_text", "selector": "#msg", "value": "never"}]}
+		with tempfile.TemporaryDirectory() as d:
+			pathlib.Path(d, "index.html").write_text(PAGE)
+			results = []
+			status, error, *_ = engine.run_case(engine.expand_steps([
+				{"action": "goto", "selector": "index.html"},
+				{"action": "if", "check": "assert_title", "value": "Demo", "snippet": "Log in", "else_snippet": "Never"},
+				{"action": "if", "check": "assert_visible", "selector": "#missing", "snippet": "Never", "expect": "Yes"},
+				{"action": "assert_text", "selector": "#msg", "value": "Welcome bo"},
+			], snips.get), {}, [], {"base_url": pathlib.Path(d).as_uri() + "/", "default_timeout_ms": 2000}, lambda r, shot: results.append(r))
+		by = {r["step_no"]: r for r in results}
+		self.assertEqual(status, "Known Issue", error)  # step 3's usual answer did not come
+		self.assertEqual(by["2"]["value"], "Yes: run Log in")
+		self.assertEqual([by[n]["status"] for n in ("2.1", "2.2", "2.3", "3", "3.1", "4")],
+			["Passed", "Passed", "Skipped", "Known Issue", "Skipped", "Passed"])
 
 	def test_pass(self):
 		status, error, trace, results = self.run_steps([

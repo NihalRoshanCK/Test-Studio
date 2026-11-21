@@ -22,6 +22,14 @@ function seek() {
 	if (player.value && at != null) player.value.currentTime = at / 1000;
 }
 function pick(no) { selected.value = String(no); seek(); }  // seek even when the step was already selected
+// chapters: a mark per step on a strip under the video; while it plays, the step list follows it
+const length = ref(0);
+const chapters = computed(() => (run.value?.steps || []).filter((s) => s.video_at_ms != null && s.status !== "Skipped"));
+function follow() {
+	const t = (player.value?.currentTime || 0) * 1000;
+	const at = chapters.value.filter((s) => s.video_at_ms <= t).at(-1);
+	if (at && String(at.step_no) !== selected.value && !player.value.paused) selected.value = String(at.step_no);
+}
 let seq = 0;
 let timer = null;
 
@@ -108,7 +116,13 @@ async function rerun() {
 				<p v-if="run.status !== 'Error' && (run.error || '').includes('Not saved:')" class="mb-4 rounded-md bg-panel p-3 text-xs text-warn ring-1 ring-warn/30">{{ run.error.slice(run.error.indexOf('Not saved:')) }}</p>
 				<pre v-if="run.status === 'Error' && run.error" class="mb-4 max-h-60 overflow-auto rounded-md bg-panel p-4 font-mono text-xs text-fail ring-1 ring-fail/20">{{ run.error }}</pre>
 				<figure v-if="showVideo && run.video" class="mx-auto max-w-6xl">
-					<video ref="player" :src="run.video" controls autoplay class="w-full rounded-md bg-black shadow-pop ring-1 ring-line" :aria-label="`Video of ${run.name}`" />
+					<video ref="player" :src="run.video" controls autoplay class="w-full rounded-md bg-black shadow-pop ring-1 ring-line" :aria-label="`Video of ${run.name}`" @loadedmetadata="length = player.duration * 1000" @timeupdate="follow" />
+					<div v-if="length && chapters.length" class="relative mt-2 h-5" aria-label="Steps in the video">
+						<div class="absolute inset-x-0 top-2 h-1 rounded-full bg-line" />
+						<button v-for="c in chapters" :key="c.step_no" class="absolute top-0.5 h-4 w-1.5 -translate-x-1/2 rounded-sm transition-transform hover:scale-y-125"
+							:class="[c.status === 'Failed' ? 'bg-fail' : c.status === 'Known Issue' ? 'bg-warn' : 'bg-brand/70', selected === String(c.step_no) && 'ring-2 ring-brand ring-offset-1']"
+							:style="{ left: `${Math.min(100, (c.video_at_ms / length) * 100)}%` }" :title="`Step ${c.step_no}`" :aria-label="`Go to step ${c.step_no}`" @click="pick(c.step_no)" />
+					</div>
 					<figcaption class="mt-2 text-xs text-muted">The whole run, as the browser saw it. <a :href="run.video" download class="text-brand hover:underline">Download</a></figcaption>
 				</figure>
 				<figure v-else-if="live" class="mx-auto max-w-4xl">

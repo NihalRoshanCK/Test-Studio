@@ -41,6 +41,8 @@ export const ACTIONS = {
 	run_snippet: { group: "Flow", label: "Run snippet", help: "Use a snippet as a building block. Give it inputs for this use, or leave them blank to use the test's and suite's variables.", fields: [{ key: "snippet", label: "Snippet", suggest: "snippets" }] },
 	store_url: { group: "Flow", label: "Remember page", help: "Save this page's address; open it later with Open page {{name}}.", fields: [F.value("Save as", "invoice_url")] },
 	store_text: { group: "Flow", label: "Remember text", help: "Save an element's text or a field's value as a variable.", fields: [F.selector("Element", "", { pick: true }), F.value("Save as", "invoice_no")] },
+	if: { group: "Flow", label: "If… then… else", help: "Check something without failing, then run one snippet if it passes and another (optional) if not. The check waits 3 s unless you set a timeout. The run report says which way it went.", fields: [{ key: "check", label: "Check", options: "checks" }, F.selector("Selector or field", "Status, .modal.show, Total Claimed Amount", { pick: true }), F.value("Expected value", "Approved"), { key: "snippet", label: "Then run", suggest: "snippets" }, { key: "else_snippet", label: "Else run (optional)", suggest: "snippets" }, { key: "expect", label: "Usual answer (optional)", options: "expect" }] },
+	store_record: { group: "Flow", label: "Remember a record", help: "Pick a value from the site's data before using it, like a car that is in stock: Bin.item_code[warehouse=Stores - DEMO, actual_qty>0]. The oldest match wins.", fields: [F.selector("Doctype.field[filters]", "Bin.item_code[actual_qty>0]"), F.value("Remember as", "item")] },
 	store_value: { group: "Flow", label: "Remember value", help: "Remember a value from a report or a form to compare on another page: Rate[Item Code=X] in a report, or items[1].rate on a form.", fields: [F.selector("Value", "items[1].rate", { pick: true }), F.value("Remember as", "grn_rate")] },
 	wait: { group: "Flow", label: "Wait", help: "Pause for a fixed time. Prefer Wait for.", fields: [F.value("Milliseconds", "1000")] },
 	wait_for: { group: "Flow", label: "Wait for", help: "Wait until an element appears.", fields: [F.selector("Element", "", { pick: true })] },
@@ -86,6 +88,13 @@ export function sentence(step) {
 		case "store_url": return [V("Remember this page as"), X(varName(val))];
 		case "store_text": return [V("Remember"), T(sel), P("as"), X(varName(val))];
 		case "store_value": return [V("Remember"), T(sel), P("as"), X(varName(val))];
+		case "clean_up": return [V("Clean up"), T(sel)];
+		case "if": {
+			if (!step.check) return [V("If"), T(sel), P("→"), X(val)];  // a run's result: the condition and the answer
+			const cond = sentence({ action: step.check, selector: sel, value: val });
+			return [V("If"), ...cond, P(": run"), T(step.snippet || "nothing"), ...(step.else_snippet ? [P(", else"), T(step.else_snippet)] : [])];
+		}
+		case "store_record": return [V("Remember"), T(sel), P("from the site as"), X(varName(val))];
 		case "expect_value": return [T(sel), P("should be"), X(val)];
 		case "wait": return [V("Wait"), X(`${val || 1000} ms`)];
 		case "screenshot": return [V("Take a screenshot")];

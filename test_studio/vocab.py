@@ -33,6 +33,8 @@ ACTIONS = {
 	"assert_url": ("The URL must contain text", "value"),
 	"assert_title": ("The page title must contain text", "value"),
 	"store_value": ("Remember a value from a report or form", "selector = Column (first row), Column[3], Column[Key Column=Key Value]; on a form: Field or items[2].rate or items[Item Code=X].rate; value = variable name"),
+	"if": ("If a check passes run one snippet, otherwise another", "check = one of assert_visible, assert_hidden, assert_text, assert_value, assert_count, assert_url, assert_title, expect_value, expect_status; selector and value as that check; snippet = Then; else_snippet = Else (optional); expect = Yes or No (optional: the other answer is flagged); waits 3 s unless timeout_ms"),
+	"store_record": ("Remember a value from the site's data", "selector = Doctype.field[filter, ...], e.g. Bin.item_code[warehouse=Stores, actual_qty>0, item_code like ITEM-0%]: the oldest match; value = variable name"),
 	"expect_value": ("A report or form value must match", "selector as store_value; value = expected, e.g. 12,345.67 or {{grn_rate}}; numbers compare as numbers; may start with > < >= <= != and end with ± 0.01"),
 	"screenshot": ("Add a screenshot to the report", "no inputs"),
 	"viewport": ("Change the screen size, e.g. to phone width", "value = WIDTHxHEIGHT, e.g. 390x844"),
@@ -72,6 +74,13 @@ def sentence(step):
 			return f"Run snippet '{step.get('snippet') or step.get('group') or sel}'" + (f" with {given}" if given else "")
 		case "store_url": return f"Remember this page as {{{{{val}}}}}"
 		case "store_value": return f"Remember {sel} as {{{{{val}}}}}"
+		case "clean_up": return f"Clean up {sel}"
+		case "if":
+			if step.get("check"):
+				cond = sentence({"action": step["check"], "selector": step.get("selector"), "value": step.get("value")})
+				return f"If {cond}: run {step.get('snippet') or 'nothing'}" + (f", else {step['else_snippet']}" if step.get("else_snippet") else "")
+			return f"If {sel}: {val}"
+		case "store_record": return f"Remember {sel} from the site as {{{{{val}}}}}"
 		case "expect_value": return f"{sel} should be {val}"
 		case "goto": return f"Open {sel or val}"
 		case "assert_visible": return f"Check {_shown(sel)} is on screen"
@@ -97,9 +106,11 @@ def clean_steps(steps):
 		if a not in ACTIONS:
 			raise ValueError(f"Step {i}: unknown action '{a}'. Call list_actions for the vocabulary.")
 		row = {"action": a}
-		for k in ("selector", "value", "snippet", "note", "timeout_ms", "continue_on_failure", "known_issue"):
+		for k in ("selector", "value", "snippet", "note", "timeout_ms", "continue_on_failure", "known_issue", "check", "else_snippet", "expect"):
 			if s.get(k) not in (None, ""):
 				row[k] = s[k]
+		if a == "if" and (not s.get("check") or not (s.get("snippet") or s.get("else_snippet"))):
+			raise ValueError(f"Step {i}: if needs a check and a snippet (Then) or else_snippet")
 		if a == "run_snippet":
 			if not s.get("snippet"):
 				raise ValueError(f"Step {i}: run_snippet needs a snippet name")

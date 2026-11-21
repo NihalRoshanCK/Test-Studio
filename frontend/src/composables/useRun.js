@@ -5,7 +5,7 @@ import { toast, toastError } from "../toast";
 
 // Polls a test run for status, step results, live frames and debugger pauses.
 export function useRun(onDone) {
-	const r = reactive({ name: null, caseName: null, status: null, steps: [], frame: null, frameUrl: "", seq: 0, pausedAt: null, error: null, trace: null, duration: null, debug: false });
+	const r = reactive({ name: null, caseName: null, status: null, steps: [], frame: null, frameUrl: "", seq: 0, pausedAt: null, checked: null, error: null, trace: null, duration: null, debug: false });
 	let timer = null;
 
 	async function start(caseName, { debug = false, breakpoints = [] } = {}) {
@@ -32,7 +32,7 @@ export function useRun(onDone) {
 		try {
 			const m = await api.runPoll(name, r.seq);
 			if (r.name !== name) return;
-			Object.assign(r, { status: m.status, steps: m.steps, pausedAt: m.paused_at, error: m.error, trace: m.trace, duration: m.duration_ms });
+			Object.assign(r, { status: m.status, steps: m.steps, pausedAt: m.paused_at, checked: m.checked, error: m.error, trace: m.trace, duration: m.duration_ms });
 			if (m.frame) { r.seq = m.frame.seq; r.frame = m.frame.img; r.frameUrl = m.frame.url; }
 			if (DONE.includes(m.status)) {
 				r.pausedAt = null;
@@ -46,15 +46,15 @@ export function useRun(onDone) {
 		timer = setTimeout(poll, 450);
 	}
 
-	function debug(command) {
+	function debug(command, selectors = null) {
 		if (!r.name) return;
-		r.pausedAt = null;
-		api.debug(r.name, command).catch(toastError);
+		if (command !== "check") Object.assign(r, { pausedAt: null, checked: null });  // checking stays paused
+		api.debug(r.name, command, selectors).catch(toastError);
 	}
 
 	function clear() {
 		clearTimeout(timer);
-		Object.assign(r, { name: null, caseName: null, status: null, steps: [], frame: null, frameUrl: "", seq: 0, pausedAt: null, error: null, trace: null, duration: null });
+		Object.assign(r, { name: null, caseName: null, status: null, steps: [], frame: null, frameUrl: "", seq: 0, pausedAt: null, checked: null, error: null, trace: null, duration: null });
 	}
 
 	return { r, start, follow, debug, clear };

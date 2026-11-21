@@ -1,6 +1,7 @@
 """Frappe glue: whitelisted API, background jobs, persistence of runs, screenshots and traces."""
 
 import json
+import os
 import time
 
 import frappe
@@ -19,7 +20,9 @@ JOB_TIMEOUT = 60 * 60
 def _collect_vars(*docs):
 	"""Later docs override earlier ones. Returns (variables, secret_values, secret_keys)."""
 	# built-in: today in the site's date format, as date fields show it; a suite or test can override it
-	variables, secrets, secret_keys = {"today": frappe.utils.formatdate(frappe.utils.nowdate())}, [], set()
+	# built-ins: today's date, and a number that differs on every run (for values a site wants unique, like a phone)
+	variables, secrets, secret_keys = {"today": frappe.utils.formatdate(frappe.utils.nowdate()),
+		"unique": f"{int(time.time() * 10) % 10**7:07d}"}, [], set()
 	for doc in docs:
 		for row in doc.get("variables") or []:
 			secret = row.get_password("secret_value", raise_exception=False) if row.secret_value else None
@@ -119,7 +122,13 @@ def _session_for(user):
 
 
 def create_run(case_name, pipeline_run=None, run_as=None):
+	"""A queued run, signed in as run_as or else the first of the test's Run As Users (every way a test is run:
+	the Run button, suites, schedules, pipelines). Signing in as someone else needs no password: System Manager only."""
 	case = frappe.get_doc("Test Case", case_name)
+	run_as = run_as or next((u.strip() for u in (case.run_as or "").splitlines() if u.strip()), None)
+	if run_as and run_as != frappe.session.user and "System Manager" not in frappe.get_roles():
+		frappe.throw(_("{0} signs in as {1}. Only a System Manager can run a test as another user.").format(case.title, run_as),
+			frappe.PermissionError)
 	return frappe.get_doc(
 		{"doctype": "Test Run", "test_case": case.name, "suite": case.suite, "pipeline_run": pipeline_run, "run_as": run_as}
 	).insert(ignore_permissions=True)
@@ -175,7 +184,8 @@ def execute_run(run_name, debug=False, breakpoints=None):
 			for s in made:
 				frappe.sessions.delete_session(s, reason="Test Studio run finished")
 		# a file too big to keep must not turn a finished run into an Error: keep the result, say what is missing
-		for field, data, filename in (("trace", trace, f"{run.name}-trace.zip"), ("video", video, f"{run.name}.webm")):
+		video, ext = _as_mp4(video)
+		for field, data, filename in (("trace", trace, f"{run.name}-trace.zip"), ("video", video, f"{run.name}.{ext}")):
 			if data:
 				try:
 					run.set(field, _save_file(run.name, filename, data))
@@ -195,6 +205,29 @@ def execute_run(run_name, debug=False, breakpoints=None):
 		_notify(suite, case, run)
 	frappe.db.commit()
 	return status
+
+
+def _as_mp4(video):
+	"""The browser records WebM; MP4 (H.264) plays everywhere (phones, slides, chat apps). Keeps the WebM when
+	ffmpeg is missing or fails."""
+	import shutil
+	import subprocess
+	import tempfile
+
+	if not video or not shutil.which("ffmpeg"):
+		return video, "webm"
+	with tempfile.TemporaryDirectory(prefix="ts-mp4-") as tmp:
+		src, out = os.path.join(tmp, "in.webm"), os.path.join(tmp, "out.mp4")
+		with open(src, "wb") as fh:
+			fh.write(video)
+		try:
+			subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+				"-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out], check=True, timeout=900, capture_output=True)
+			with open(out, "rb") as fh:
+				return fh.read(), "mp4"
+		except Exception:
+			frappe.log_error(title="Test Studio could not convert a video to MP4")
+			return video, "webm"
 
 
 def _notify(suite, case, run):
@@ -299,15 +332,9 @@ def run_test_case(name, debug=0, breakpoints=None, detached=0, run_as=None):
 	"""debug=1 runs in a detached process (it may sit paused) instead of occupying a worker.
 	detached=1 also runs outside the worker queue, without pausing: for a caller that itself holds a worker
 	(an automation waiting on the result) and would otherwise wait for its own run.
-	run_as signs the run in as that user; by default the first of the test's Run As Users. Signing in as someone
-	else needs no password, so like run_as_users that is for a System Manager only."""
+	run_as signs the run in as that user (see create_run for the default)."""
 	frappe.has_permission("Test Case", "read", name, throw=True)
 	frappe.has_permission("Test Run", "create", throw=True)
-	if not run_as:
-		run_as = next((u.strip() for u in (frappe.db.get_value("Test Case", name, "run_as") or "").splitlines() if u.strip()), None)
-	if run_as and run_as != frappe.session.user and "System Manager" not in frappe.get_roles():
-		frappe.throw(_("This test signs in as {0}. Only a System Manager can run a test as another user.").format(run_as),
-			frappe.PermissionError)
 	if frappe.utils.cint(detached) or frappe.utils.cint(debug):
 		_check_capacity()
 	run = create_run(name, run_as=run_as or None)

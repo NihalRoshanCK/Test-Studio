@@ -49,7 +49,7 @@ export const api = {
 	runPipeline: (name) => call(R + "run_pipeline", { name }),
 	exportTs: (name) => call(R + "export_playwright", { name }),
 	runPoll: (run, since) => call(S + "run_poll", { run, since }, { get: true }),
-	debug: (run, command) => call(S + "debug_cmd", { run, command }),
+	debug: (run, command, selectors = null) => call(S + "debug_cmd", { run, command, selectors: selectors && JSON.stringify(selectors) }),
 	startSession: (suite, url) => call(S + "start_session", { suite, url }),
 	sessionCmd: (session, command) => call(S + "session_cmd", { session, command }),
 	sessionPoll: (session, since) => call(S + "session_poll", { session, since }, { get: true }),

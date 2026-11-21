@@ -7,6 +7,7 @@ import Sentence from "./Sentence.vue";
 const props = defineProps({ step: Object, index: Number, snippets: Array, fields: Array, doctype: String, picking: Boolean, snippetInputs: Object });
 const emit = defineEmits(["change", "pick", "test", "open-snippet"]);
 const meta = computed(() => ACTIONS[props.step.action] || { fields: [], help: "" });
+const IF_CHECKS = ["assert_visible", "assert_hidden", "assert_text", "assert_value", "assert_count", "assert_url", "assert_title", "expect_value", "expect_status"];
 const grouped = ACTION_GROUPS.map((g) => [g, Object.entries(ACTIONS).filter(([, m]) => m.group === g)]);
 const set = (key, value) => emit("change", { [key]: value });
 const listId = `fields-${Math.random().toString(36).slice(2, 8)}`;
@@ -44,13 +45,20 @@ watch(() => props.index, () => (showAdvanced.value = !!(props.step.timeout_ms ||
 				<label :for="`insp-${f.key}`" class="label">{{ f.label }}</label>
 				<template v-if="f.suggest === 'snippets'">
 					<div class="flex gap-1.5">
-						<select :id="`insp-${f.key}`" class="field h-9" :value="step.snippet || ''" @change="set('snippet', $event.target.value)">
-							<option value="" disabled>Choose a snippet</option>
+						<select :id="`insp-${f.key}`" class="field h-9" :value="step[f.key] || ''" @change="set(f.key, $event.target.value)">
+							<option value="" :disabled="f.key === 'snippet' && step.action === 'run_snippet'">{{ f.key === 'else_snippet' ? 'Nothing' : 'Choose a snippet' }}</option>
 							<option v-for="s in snippets" :key="s" :value="s">{{ s }}</option>
 						</select>
-						<button v-if="step.snippet" class="icon-btn h-9 w-9 shrink-0" title="Open snippet" aria-label="Open snippet" @click="emit('open-snippet', step.snippet)"><ExternalLink class="h-4 w-4" /></button>
+						<button v-if="step[f.key]" class="icon-btn h-9 w-9 shrink-0" title="Open snippet" aria-label="Open snippet" @click="emit('open-snippet', step[f.key])"><ExternalLink class="h-4 w-4" /></button>
 					</div>
 				</template>
+				<select v-else-if="f.options" :id="`insp-${f.key}`" class="field h-9" :value="step[f.key] || ''" @change="set(f.key, $event.target.value)">
+					<template v-if="f.options === 'checks'">
+						<option value="" disabled>Choose a check</option>
+						<option v-for="c in IF_CHECKS" :key="c" :value="c">{{ ACTIONS[c].label }}</option>
+					</template>
+					<template v-else><option value="">Either</option><option value="Yes">Yes (the check passes)</option><option value="No">No</option></template>
+				</select>
 				<template v-else>
 					<div class="flex gap-1.5">
 						<input :id="`insp-${f.key}`" class="field h-9" :class="f.pick || /\{\{/.test(step[f.key]) ? 'font-mono text-xs' : ''"

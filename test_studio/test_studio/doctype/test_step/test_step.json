@@ -13,6 +13,9 @@
   "selector",
   "value",
   "snippet",
+  "check",
+  "else_snippet",
+  "expect",
   "timeout_ms",
   "continue_on_failure",
   "known_issue",
@@ -24,7 +27,7 @@
    "fieldname": "action",
    "fieldtype": "Select",
    "label": "Action",
-   "options": "goto\nclick\ndblclick\nfill\ntype\npress\nselect\ncheck\nuncheck\nhover\nupload\nwait\nwait_for\nassert_visible\nassert_hidden\nassert_text\nassert_value\nassert_url\nassert_title\nassert_count\nstore_url\nstore_text\nstore_value\nexpect_value\nscreenshot\nviewport\nrun_snippet\nlogin\nlogout\nnew_doc\nset_field\nsave\nworkflow\nexpect_status\ncreate_from",
+   "options": "goto\nclick\ndblclick\nfill\ntype\npress\nselect\ncheck\nuncheck\nhover\nupload\nwait\nwait_for\nassert_visible\nassert_hidden\nassert_text\nassert_value\nassert_url\nassert_title\nassert_count\nstore_url\nstore_text\nstore_value\nstore_record\nexpect_value\nscreenshot\nviewport\nrun_snippet\nlogin\nlogout\nnew_doc\nset_field\nsave\nworkflow\nexpect_status\ncreate_from\nif",
    "reqd": 1,
    "in_list_view": 1,
    "columns": 2,
@@ -53,8 +56,33 @@
    "options": "Test Snippet",
    "in_list_view": 1,
    "columns": 2,
-   "depends_on": "eval:doc.action=='run_snippet'",
+   "depends_on": "eval:['run_snippet','if'].includes(doc.action)",
    "mandatory_depends_on": "eval:doc.action=='run_snippet'"
+  },
+  {
+   "fieldname": "check",
+   "fieldtype": "Select",
+   "label": "Check",
+   "depends_on": "eval:doc.action=='if'",
+   "mandatory_depends_on": "eval:doc.action=='if'",
+   "options": "\nassert_visible\nassert_hidden\nassert_text\nassert_value\nassert_count\nassert_url\nassert_title\nexpect_value\nexpect_status",
+   "description": "If: the check that picks the branch. Selector and Value are its inputs."
+  },
+  {
+   "fieldname": "else_snippet",
+   "fieldtype": "Link",
+   "label": "Else Snippet",
+   "options": "Test Snippet",
+   "depends_on": "eval:doc.action=='if'",
+   "description": "If: runs when the check does not pass (optional)."
+  },
+  {
+   "fieldname": "expect",
+   "fieldtype": "Select",
+   "label": "Expect",
+   "options": "\nYes\nNo",
+   "depends_on": "eval:doc.action=='if'",
+   "description": "If: the usual answer. The other one is flagged as a Known Issue (amber) and the run goes on."
   },
   {
    "fieldname": "timeout_ms",

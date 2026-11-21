@@ -87,6 +87,7 @@ const st = computed(() => props.session.state || {});
 			<span class="flex-1 text-sm font-medium">Paused before step {{ run.pausedAt }}</span>
 			<button class="btn-primary h-7 bg-run hover:bg-run/90" @click="emit('debug', 'continue')"><Play class="h-3.5 w-3.5" />Continue <span class="kbd ml-1 border-white/30 bg-white/10 text-white">F8</span></button>
 			<button class="btn-outline h-7" @click="emit('debug', 'step')"><StepForward class="h-3.5 w-3.5" />Step <span class="kbd ml-1">F10</span></button>
+			<button class="btn-ghost h-7" title="Count each step's selector on this page and outline what it finds" @click="emit('debug', 'check')"><Crosshair class="h-3.5 w-3.5" />Check selectors</button>
 			<button class="btn-ghost h-7" @click="emit('debug', 'stop')"><Square class="h-3.5 w-3.5" />Stop</button>
 		</div>
 		<div v-else-if="live" class="flex h-11 shrink-0 items-center gap-1 border-b border-line bg-panel px-2" role="radiogroup" aria-label="What a click does">

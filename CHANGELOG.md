@@ -22,6 +22,25 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
   and eases back out when there is nothing to show; the pointer moves with it.
 - Pan and zoom moves smoothly: it no longer snaps sideways when going from one element to the next, and it eases
   in and out like a camera.
+- **If… then… else** (`if`): a check (status, text, value, an element on screen…) that does not fail the test; when
+  it passes, the *Then* snippet runs, otherwise the *Else* snippet (optional). Both branches show under the step,
+  the side not taken as skipped, and the report and video say which way it went ("Yes: run Approve…"). The check
+  waits 3 s unless the step has its own timeout. *Usual answer* flags the other answer as a Known Issue, so a
+  branch that should be rare does not pass unnoticed. Ifs can sit inside a branch's snippet.
+- **Remember a record** (`store_record`): picks a value from the site's data before using it, such as a car that is
+  in stock and not reserved: `Bin.item_code[warehouse=Stores - DEMO, actual_qty>0, reserved_stock=0]`. The
+  oldest match wins; it reads through the run's own session, so the run's user must be allowed to see it.
+- **Clean up after each run** (suite setting, for test copies): the documents a run saved are cancelled and deleted,
+  newest first, through the run's session. What the site made on its own, and what still links to it, stays and
+  is listed on a last *Clean up* step.
+- Recorded videos are saved as MP4 (H.264) when the server has ffmpeg, so they play on phones, in slides and in chat
+  apps. Without ffmpeg they stay WebM.
+- The video player shows a mark for each step under the video; clicking one jumps there, and the step list follows
+  the video as it plays.
+- **Check selectors** in the debugger: while a run is paused, count every step's selector on the paused page and
+  outline what is found. Each step says *Found on this page (n)*, *Not on this page*, or why its selector is invalid.
+- A step's note may use `{{variables}}` and snippet inputs, so one snippet reads right in each test
+  ("The {{approver}} approves the {{what}}").
 - *Hide caption text* (suite setting) records a presentation or demo video without the caption bar; the pointer,
   outlines and zoom still show each step.
 - Demo mode points at Frappe steps too: the field a `set_field` fills, the Save button, the Actions and Create
@@ -50,8 +69,11 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 - Desk sidebar and workspace for Test Studio, with an icon for each link and a Test Studio header icon.
 
 ### Fixed
-- *Run* and *Run again* sign in as the test's Run As user (the first, when there are several) and *Run again* as
-  the run's own user; they ran signed out before. Running as someone else stays for System Managers.
+- A run that lands on the login page fails at once ("Not signed in") instead of waiting out its timeout.
+- Presentation mode, like demo mode, keeps the previous caption on bookkeeping steps without a note (remember a
+  page, wait, press a key) instead of showing their raw sentence.
+- *Run*, suite runs, schedules and pipelines sign in as the test's Run As user (the first, when there are several)
+  and *Run again* as the run's own user; they ran signed out before. Running as someone else stays for System Managers.
 - `login` steps and *Run as* failed on newer Frappe 16 releases, which store a hash of the session id.
 
 ## [0.2.0] - 2026-11-17

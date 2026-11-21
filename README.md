@@ -64,7 +64,8 @@ can write, run and fix tests too.
   `create_from`, `run_snippet`, `expect_value`, `assert_*`, `store_*`, `goto`, `click`, `fill`, `wait_for`, `screenshot` and more.
   Any Playwright selector works where a selector is needed.
 - **Variables everywhere:** `{{customer}}`, suite variables, test overrides, snippet inputs, the values a step
-  remembered (`store_text`), and the built-in `{{today}}` in the site's date format. **Secrets** are encrypted,
+  remembered (`store_text`), and the built-ins `{{today}}` in the site's date format and `{{unique}}`, a 7-digit number that changes on every run
+  (for values a site wants unique, like a phone number). **Secrets** are encrypted,
   masked as `••••` in every result, and exported as `process.env[...]`.
 - **Values in reports and forms, by name:** `Valuation Rate[Voucher No=GAA-PRV-00032]` on a report,
   `items[VIN=SN…].valuation_rate` or `Grand Total` on a form. *Remember value* on one page and *Value should be*
