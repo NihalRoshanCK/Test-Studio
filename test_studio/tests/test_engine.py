@@ -443,12 +443,49 @@ class TestVideoTools(unittest.TestCase):
 
 		from test_studio import runner
 
+		if not runner._bundled_ffmpeg():
+			self.skipTest("this imageio-ffmpeg has no binary for the platform")
 		with mock.patch("shutil.which", return_value=None):
 			exe, source = runner.ffmpeg()
 		self.assertEqual(source, "bundled")
 		self.assertTrue(pathlib.Path(exe).exists())
 		with mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"):
 			self.assertEqual(runner.ffmpeg(), ("/usr/bin/ffmpeg", "system"))
+
+
+	def test_mp4_falls_back_when_the_system_ffmpeg_fails(self):
+		from unittest import mock
+
+		from test_studio import runner
+
+		calls = []
+
+		def encode(exe, src, out):
+			calls.append(exe)
+			if exe == "/usr/bin/ffmpeg":
+				raise RuntimeError("Unknown encoder 'libx264'")
+			pathlib.Path(out).write_bytes(b"mp4")
+
+		with mock.patch.object(runner, "ffmpeg", return_value=("/usr/bin/ffmpeg", "system")), \
+			mock.patch.object(runner, "_bundled_ffmpeg", return_value="/b/ffmpeg"), mock.patch.object(runner, "_encode", encode):
+			self.assertEqual(runner._as_mp4(b"webm"), (b"mp4", "mp4"))
+		self.assertEqual(calls, ["/usr/bin/ffmpeg", "/b/ffmpeg"])
+
+	def test_migrate_skips_the_download_when_browsers_are_there(self):
+		from unittest import mock
+
+		from test_studio import install
+
+		with mock.patch.object(install, "wanted_browsers", return_value=["chromium"]), \
+			mock.patch.object(install, "browser_status", return_value={"chromium": True, "firefox": False}), \
+			mock.patch.object(install, "install_browsers") as fetch, mock.patch.object(install.frappe, "conf", {}):
+			install.ensure_browsers()
+		fetch.assert_not_called()
+		with mock.patch.object(install, "wanted_browsers", return_value=["chromium", "firefox"]), \
+			mock.patch.object(install, "browser_status", return_value={"chromium": True, "firefox": False}), \
+			mock.patch.object(install, "install_browsers") as fetch, mock.patch.object(install.frappe, "conf", {}):
+			install.ensure_browsers()
+		fetch.assert_called_once_with(["chromium", "firefox"], timeout=600)
 
 
 if __name__ == "__main__":

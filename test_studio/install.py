@@ -58,21 +58,40 @@ def wanted_browsers():
 	return sorted({"chromium"} | (used & set(BROWSERS)))
 
 
-def browser_status():
-	"""{browser: downloaded?} for each browser Playwright can run, by its executable on disk."""
-	from playwright.sync_api import sync_playwright
-
-	with sync_playwright() as pw:
-		return {b: os.path.exists(getattr(pw, b).executable_path) for b in BROWSERS}
+STATUS_KEY = "test_studio:browser_status"
+INSTALL_KEY = "test_studio:browser_install"
 
 
-def install_browsers(browsers=None):
-	"""Download Playwright's browsers into the bench user's cache (no sudo). Quick when they are already there."""
+def browser_status(fresh=False):
+	"""{browser: downloaded?} by each executable on disk, or None if Playwright cannot say. Starting Playwright's
+	driver takes a moment, so the answer is cached for an hour (and dropped after an install)."""
+	if not fresh and (hit := frappe.cache.get_value(STATUS_KEY)) is not None:
+		return hit
+	try:
+		from playwright.sync_api import sync_playwright
+
+		with sync_playwright() as pw:
+			status = {b: os.path.exists(getattr(pw, b).executable_path) for b in BROWSERS}
+	except Exception:
+		return None
+	frappe.cache.set_value(STATUS_KEY, status, expires_in_sec=3600)
+	return status
+
+
+def install_browsers(browsers=None, timeout=1800):
+	"""Download Playwright's browsers into the bench user's cache (no sudo). The outcome is kept for Settings."""
 	browsers = [b for b in (browsers or wanted_browsers()) if b in BROWSERS]
-	r = subprocess.run([sys.executable, "-m", "playwright", "install", *browsers], capture_output=True, text=True, timeout=1800)
-	out = (r.stdout + r.stderr).strip()
-	if r.returncode:
-		raise RuntimeError(out[-1500:] or f"playwright install exited with {r.returncode}")
+	try:
+		r = subprocess.run([sys.executable, "-m", "playwright", "install", *browsers], capture_output=True, text=True, timeout=timeout)
+		out = (r.stdout + r.stderr).strip()
+		if r.returncode:
+			raise RuntimeError(out[-1500:] or f"playwright install exited with {r.returncode}")
+	except Exception as e:
+		frappe.cache.set_value(INSTALL_KEY, {"ok": 0, "at": str(frappe.utils.now_datetime()), "error": str(e)[-500:]})
+		raise
+	finally:
+		frappe.cache.delete_value(STATUS_KEY)
+	frappe.cache.set_value(INSTALL_KEY, {"ok": 1, "at": str(frappe.utils.now_datetime())})
 	return out
 
 
@@ -81,8 +100,12 @@ def ensure_browsers():
 	site_config test_studio_skip_browser_install: 1 turns this off (an offline server, or browsers managed by hand)."""
 	if frappe.conf.get("test_studio_skip_browser_install"):
 		return
+	want = wanted_browsers()
+	have = browser_status(fresh=True) or {}
+	if all(have.get(b) for b in want):  # nothing to fetch: no network call on every migrate
+		return
 	try:
-		install_browsers()
+		install_browsers(want, timeout=600)  # a hook must not hold a migrate for long on an offline server
 	except Exception as e:
 		print(f"Test Studio could not download its browsers ({str(e).splitlines()[-1] if str(e) else type(e).__name__}).\n"
 			"Install them from Test Studio Settings, or run: env/bin/python -m playwright install chromium")

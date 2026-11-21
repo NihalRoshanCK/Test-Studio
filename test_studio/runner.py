@@ -266,35 +266,53 @@ def ffmpeg():
 
 	if shutil.which("ffmpeg"):
 		return shutil.which("ffmpeg"), "system"
+	exe = _bundled_ffmpeg()
+	return (exe, "bundled") if exe else (None, None)
+
+
+def _bundled_ffmpeg():
+	"""The binary imageio-ffmpeg ships, or None. Its get_ffmpeg_exe() can also hand back a system ffmpeg, so only a
+	path inside the package counts."""
 	try:
 		import imageio_ffmpeg
 
-		return imageio_ffmpeg.get_ffmpeg_exe(), "bundled"
+		exe = imageio_ffmpeg.get_ffmpeg_exe()
+		inside = os.path.dirname(os.path.abspath(imageio_ffmpeg.__file__))
+		return exe if os.path.abspath(exe).startswith(inside) else None
 	except Exception:  # not installed, or no binary for this platform
-		return None, None
+		return None
 
 
 def _as_mp4(video):
 	"""The browser records WebM; MP4 (H.264) plays everywhere (phones, slides, chat apps). Keeps the WebM when
 	ffmpeg is missing or fails."""
-	import subprocess
 	import tempfile
 
-	exe, _source = ffmpeg()
+	exe, source = ffmpeg()
 	if not video or not exe:
 		return video, "webm"
+	# a distro ffmpeg may lack libx264 (e.g. Fedora's ffmpeg-free): then try the bundled one
+	exes = [exe] + ([b] if source == "system" and (b := _bundled_ffmpeg()) else [])
 	with tempfile.TemporaryDirectory(prefix="ts-mp4-") as tmp:
 		src, out = os.path.join(tmp, "in.webm"), os.path.join(tmp, "out.mp4")
 		with open(src, "wb") as fh:
 			fh.write(video)
-		try:
-			subprocess.run([exe, "-v", "error", "-y", "-i", src, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-				"-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out], check=True, timeout=900, capture_output=True)
-			with open(out, "rb") as fh:
-				return fh.read(), "mp4"
-		except Exception:
-			frappe.log_error(title="Test Studio could not convert a video to MP4")
-			return video, "webm"
+		for binary in exes:
+			try:
+				_encode(binary, src, out)
+				with open(out, "rb") as fh:
+					return fh.read(), "mp4"
+			except Exception:
+				continue
+		frappe.log_error(title="Test Studio could not convert a video to MP4")
+		return video, "webm"
+
+
+def _encode(exe, src, out):
+	import subprocess
+
+	subprocess.run([exe, "-v", "error", "-y", "-i", src, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+		"-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out], check=True, timeout=900, capture_output=True)
 
 
 def _notify(suite, case, run):

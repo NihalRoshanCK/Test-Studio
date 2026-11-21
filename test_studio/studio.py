@@ -787,12 +787,13 @@ def get_settings():
 	doc = frappe.get_single(SETTINGS)
 	out = doc.as_dict()
 	if "System Manager" in frappe.get_roles():
-		from test_studio.install import browser_status
+		from test_studio.install import INSTALL_KEY, browser_status
 		from test_studio.runner import ffmpeg
 
 		out["mcp_status"] = _mcp_status(doc.mcp_url)
 		out["run_count"] = frappe.db.count("Test Run")
-		out["browsers"] = _safe(browser_status, {})
+		out["browsers"] = browser_status()  # None: Playwright could not say
+		out["browser_install"] = frappe.cache.get_value(INSTALL_KEY)
 		out["ffmpeg"] = ffmpeg()[1]
 	return out
 
