@@ -6,7 +6,8 @@ When it is on:
 
 - Email: `mute_emails` is forced on for every web request, background job and
   scheduled job (plus `mute_emails: 1` in site_config for CLI). Mails still get
-  queued, so you can inspect them in Email Queue; they stay "Not Sent".
+  queued, so you can inspect them in Email Queue, but as "Error": turning blocking
+  off later does not send them.
 - SMS (Frappe / ERPNext): Frappe's `send_sms` hook routes every SMS to `block_sms`.
 - SMS (telephony app, Twilio incl. OTP): `telephony.twilio.sms.dispatch_sms` is
   replaced with `_blocked_twilio_sms` on every request and job.
@@ -29,6 +30,13 @@ def mute_emails():
 		return
 	frappe.flags.mute_emails = True
 	_block_twilio_sms()
+
+
+def hold_email(doc, method=None):
+	"""Email Queue before_insert: mail made while blocking is never sent, not even once blocking is turned off."""
+	if is_blocking():
+		doc.status = "Error"
+		doc.error = "Held by Test Studio: this site blocks outgoing email (test_studio_block_outgoing)."
 
 
 def _log_blocked(to, message, via):

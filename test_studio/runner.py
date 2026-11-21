@@ -6,12 +6,22 @@ import time
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
 from frappe.core.doctype.file.exceptions import MaxFileSizeReachedError
+from frappe.utils import now_datetime
 
 from test_studio import engine, studio
+from test_studio.install import is_manager
 
 JOB_TIMEOUT = 60 * 60
+# a run's own sessions end with it; this expiry covers a run killed before it could end them
+RUN_SESSION_EXPIRY = "02:00:00"
+UPLOAD_FOLDER = "test-studio-uploads"  # sites/<site>/private/files/<this>: the only files an upload step may send
+
+
+def _upload_dir():
+	path = frappe.get_site_path("private", "files", UPLOAD_FOLDER)
+	os.makedirs(path, exist_ok=True)
+	return os.path.abspath(path)
 
 
 # ---------- helpers ----------
@@ -84,7 +94,44 @@ def _suite_cases(suite, tag=None):
 
 
 def _enqueue(method, **kwargs):
-	frappe.enqueue(method, queue="long", timeout=JOB_TIMEOUT, enqueue_after_commit=True, **kwargs)
+	# site_config test_studio_queue: a queue of its own (with its own worker) keeps long runs from holding up the
+	# site's other long jobs, such as stock reposting
+	frappe.enqueue(method, queue=frappe.conf.get("test_studio_queue") or "long", timeout=JOB_TIMEOUT,
+		enqueue_after_commit=True, **kwargs)
+
+
+def _snippets_used(case):
+	"""Every snippet a test runs, through nested snippets and both sides of an If."""
+	seen, todo = set(), [x for s in case.steps for x in (s.snippet, s.get("else_snippet")) if x]
+	while todo:
+		name = todo.pop()
+		if name in seen:
+			continue
+		seen.add(name)
+		todo += [x for r in frappe.get_all("Test Step", {"parenttype": "Test Snippet", "parent": name}, ["snippet", "else_snippet"])
+			for x in (r.snippet, r.else_snippet) if x]
+	return seen
+
+
+def _run_as_refusal(run, case, suite):
+	"""Why this run may not sign in as run.run_as, or None. Signing in as someone else needs no password, so a
+	System Manager must have queued the run, and everything that decides what it does (the test, its suite and its
+	snippets) must last have been saved by a System Manager or by that user: a later edit by anyone else could
+	otherwise make the run do what its editor may not."""
+	if not run.run_as or run.run_as == run.owner:
+		return None
+
+	def trusted(user):
+		return user == run.run_as or is_manager(user)
+
+	if not trusted(run.owner):
+		return f"{run.owner} queued this run, but only a System Manager can run a test as {run.run_as}."
+	for doctype, name in [("Test Case", case.name), ("Test Suite", suite.name), *(("Test Snippet", s) for s in sorted(_snippets_used(case)))]:
+		by = frappe.db.get_value(doctype, name, "modified_by")
+		if not trusted(by):
+			return (f"{doctype} {name} was last changed by {by}, who is not a System Manager. A System Manager must check "
+				f"it and save it again before it can run as {run.run_as}.")
+	return None
 
 
 def _remember(case_name, result, fp):
@@ -102,7 +149,7 @@ def _remember(case_name, result, fp):
 
 def _session_for(user):
 	"""A desk session for `user`, made server-side (no password); the run deletes it when done."""
-	from frappe.sessions import Session, get_expiry_period
+	from frappe.sessions import Session
 
 	row = frappe.db.get_value("User", {"name": user, "enabled": 1}, ["full_name", "user_type"], as_dict=True)
 	if not row:
@@ -112,7 +159,7 @@ def _session_for(user):
 	s = object.__new__(Session)
 	s.sid = sid  # newer Frappe stores hash(sid) and reads it from s.sid
 	s.data = frappe._dict(user=user, sid=sid, data=frappe._dict(user=user, session_ip="127.0.0.1", last_updated=now,
-		creation=now, session_expiry=get_expiry_period(), full_name=row.full_name, user_type=row.user_type))
+		creation=now, session_expiry=RUN_SESSION_EXPIRY, full_name=row.full_name, user_type=row.user_type))
 	s.insert_session_record()
 	frappe.db.commit()  # the site's web process must find it
 	return sid
@@ -171,6 +218,10 @@ def execute_run(run_name, debug=False, breakpoints=None):
 			return made[-1]
 
 		settings["login_session"] = login_session
+		settings["upload_dir"] = _upload_dir()
+		refusal = _run_as_refusal(run, case, suite)
+		if refusal:
+			raise frappe.PermissionError(refusal)
 		if run.run_as:
 			sid = _session_for(run.run_as)
 			settings["session"] = {"user": run.run_as, "sid": sid}
@@ -193,6 +244,8 @@ def execute_run(run_name, debug=False, breakpoints=None):
 					frappe.clear_messages()
 					notes.append(f"Not saved: the {field} ({len(data) / 1048576:.1f} MB) is over the site's file size limit "
 						"(System Settings → Max File Size).")
+	except frappe.PermissionError as e:
+		status, error = "Error", f"Not run: {e}"
 	except Exception:
 		status, error = "Error", frappe.get_traceback()
 		frappe.log_error(title=f"Test Run {run.name} crashed")

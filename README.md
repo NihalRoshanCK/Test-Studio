@@ -127,6 +127,7 @@ bench get-app <this repo>
 bench --site <site> install-app test_studio
 env/bin/python -m playwright install --with-deps chromium   # add firefox / webkit if you use them
 bench build --app test_studio
+sudo apt install ffmpeg   # optional: videos are saved as MP4 (plays everywhere); without it they stay WebM
 ```
 
 Open **/studio**, or the Test Studio tile on the Desk apps screen. Give testers the **Test Studio User** role; they
@@ -138,11 +139,16 @@ do not need to be System Managers. Data checks, Settings and *Run as each user* 
 bench --site <test-site> set-config test_studio_block_outgoing 1
 ```
 
-Email is then muted (it still queues, so you can read it in Email Queue) and SMS is logged instead of sent. Without
-this setting Test Studio leaves the site's email and SMS alone, so it is safe to install on a live site.
+Email is then muted: it is still queued, as *Error*, so you can read it in Email Queue and it is never sent later,
+not even once blocking is off. SMS through Frappe's `send_sms` and the telephony app's Twilio is logged instead of
+sent. Other channels (WhatsApp apps, push notifications, webhooks, integrations that call out directly) are not
+covered: disable them on the copy. Without this setting Test Studio leaves the site's email and SMS alone, so it is
+safe to install on a live site.
 
-Runs use the `long` queue, so a worker must be running (`bench start` in development); in production give test runs
-a worker of their own. Scheduled suites and nightly checks need the site's scheduler
+Runs use the `long` queue, so a worker must be running (`bench start` in development). In production give test runs
+a queue and worker of their own, so a long test never holds up stock reposting or other long jobs:
+`bench --site <site> set-config test_studio_queue test_studio`, add the queue to `workers` in
+`common_site_config.json` and start a worker for it (`bench worker --queue test_studio`). Scheduled suites and nightly checks need the site's scheduler
 (`bench --site <site> enable-scheduler`).
 
 Want something to play with? `bench --site <site> execute test_studio.demo.create` adds a demo suite and pipeline
@@ -150,12 +156,29 @@ against the Playwright TodoMVC page.
 
 ## Security notes
 
-- A `login` step checks the password on the server and gives the browser a session, so passwords are never typed
+Test Studio drives a real browser on your server, so who may tell it what to do matters:
+
+- **Pages:** a test, and the Studio's live browser, open pages on the suite's own site only (same scheme and host).
+  `file://`, other hosts and internal addresses are refused, and a redirect away from the site fails the step.
+  Only a System Manager can point a suite at another site.
+- **Uploads:** an upload step sends files from `sites/<site>/private/files/test-studio-uploads/` only. Put the file
+  there and give its name.
+- **Run as:** a test that signs in as someone else needs no password, so only a System Manager can set *Run as*,
+  start such a run, or change the test or its suite afterwards. Before it signs in, a run checks again that the
+  test, its suite and every snippet it uses were last saved by a System Manager (or by that user); if not, it does
+  not run. A queued run's test and user cannot be changed.
+- **Traces** hold every request the browser made, so only System Managers can open them. Videos and screenshots
+  show what the screen showed. A value a test remembers in a variable named `secret_…` is masked in the report.
+- **Read-only suites are best effort.** They stop the browser's own save, submit, cancel, delete and email calls,
+  but cannot see what a server-side hook does in turn. Only a System Manager can turn read-only off or change what
+  it allows. Use them on a live site for looking, not as the only safeguard.
+- **Sessions** a run opens end with the run, and expire after two hours if the run is killed. checks the password on the server and gives the browser a session, so passwords are never typed
   into the page and never appear in a trace or video. A `fill` step that types a secret into some other field is
   recorded in the trace like any other input: prefer `login`, and treat traces as sensitive.
 - Runs started outside the worker queue (agents, MCP, debugging) each start a browser. **Settings → Most runs at
   once** limits them (3 by default).
-- The MCP HTTP server listens on 127.0.0.1 and needs its token. It acts with its API key user's permissions.
+- The MCP HTTP server listens on 127.0.0.1 and needs its token. It acts with its API key user's permissions: give it
+  a user of its own with the **Test Studio User** role only, not a System Manager or Administrator.
 
 ## Configure
 

@@ -26,7 +26,7 @@ from mcp.server.fastmcp import FastMCP
 DONE = ("Passed", "Known Issue", "Failed", "Error")
 
 # The step vocabulary, as the Studio shows it. selector/value say what each column means for the action.
-from test_studio.vocab import ACTIONS, _inputs, _steps_text, clean_steps, sentence  # noqa: E402, F401
+from test_studio.vocab import ACTIONS, _inputs, _steps_text, clean_steps, sentence
 
 mcp = FastMCP("test-studio")
 

@@ -306,6 +306,8 @@ website_route_rules = [{"from_route": "/studio/<path:app_path>", "to_route": "st
 before_request = ["test_studio.blocker.mute_emails"]
 before_job = ["test_studio.blocker.mute_emails"]
 send_sms = ["test_studio.blocker.block_sms"]
+doc_events = {"Email Queue": {"before_insert": "test_studio.blocker.hold_email"}}
+has_permission = {"File": "test_studio.install.file_permission"}
 
 # nightly data checks (Data Check doctype)
 scheduler_events = {

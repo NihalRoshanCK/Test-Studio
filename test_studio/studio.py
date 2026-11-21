@@ -6,10 +6,10 @@ expiring state key and an expiring frame key that the Studio polls.
 """
 
 import base64
-import pickle
-import re
 import json
 import os
+import pickle
+import re
 import subprocess
 import sys
 import time
@@ -19,6 +19,7 @@ import redis
 from frappe.utils import get_bench_path
 
 from test_studio import engine
+from test_studio.install import is_manager
 
 TTL = 15 * 60
 IDLE_TIMEOUT = 10 * 60
@@ -406,6 +407,8 @@ class Session:
 				self.settle()
 		elif t == "goto":
 			url = engine.resolve_url(self.base_url, str(cmd.get("url") or "/"))
+			if not engine.on_site(self.base_url, url):
+				raise ValueError(f"Only pages on {self.base_url} can be opened here, not {url}")
 			page.goto(url, timeout=30000)
 			rel = url[len(self.base_url):] if self.base_url and url.startswith(self.base_url) else url
 			self.record({"action": "goto", "selector": rel or "/"})
@@ -481,8 +484,8 @@ def start_session(suite=None, url=None):
 	spawn(
 		"test_studio.studio.run_session",
 		sid=sid,
-		url=url or ("/" if s and s.base_url else None),
-		base_url=s.base_url if s else None,
+		url=url or "/",
+		base_url=(s and s.base_url) or frappe.utils.get_url(),  # without a suite: this site, nowhere else
 		width=(s and s.viewport_width) or 1280,
 		height=(s and s.viewport_height) or 720,
 		browser=(s and s.browser) or "chromium",
@@ -518,7 +521,7 @@ def run_poll(run, since=0):
 		"status": doc.status,
 		"error": doc.error,
 		"duration_ms": doc.duration_ms,
-		"trace": doc.trace,
+		"trace": doc.trace if is_manager() else None,
 		"steps": [s.as_dict() for s in doc.steps],
 		"paused_at": _get("run", run).get("paused_at"),
 		"checked": _get("run", run).get("checked") if _get("run", run).get("paused_at") else None,
@@ -626,6 +629,8 @@ def get_run(name):
 	frappe.has_permission("Test Run", "read", name, throw=True)
 	doc = frappe.get_doc("Test Run", name).as_dict()
 	doc["title"] = frappe.db.get_value("Test Case", doc.test_case, "title")
+	if not is_manager():
+		doc["trace"] = None  # only System Managers may open traces, see install.file_permission
 	return doc
 
 
@@ -650,6 +655,7 @@ def copy_suite(source, title, description=None, settings=None):
 	new.title = title
 	new.description = description or f"Copy of {source}"
 	new.update({k: v for k, v in (frappe.parse_json(settings) or {}).items() if k in SUITE_SETTINGS})
+	new.flags.copied_from = src  # the copy may keep the site and read-only rules a System Manager gave the source
 	new.set("variables", [])
 	for row in src.variables:
 		r = {"key": row.key, "value": row.value}
@@ -777,6 +783,7 @@ def _mcp_status(url):
 @frappe.whitelist()
 def get_settings():
 	"""The settings, plus whether the MCP server answers; defaults for new suites are read by the suite dialog."""
+	frappe.has_permission("Test Case", "read", throw=True)
 	doc = frappe.get_single(SETTINGS)
 	out = doc.as_dict()
 	if "System Manager" in frappe.get_roles():

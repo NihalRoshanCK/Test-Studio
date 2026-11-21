@@ -4,6 +4,21 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Security
+- Tests and the live browser open pages on the suite's own site only: no `file://`, other hosts or internal
+  addresses. A redirect away fails the step. Only a System Manager can point a suite at another site.
+- Upload steps send files from `private/files/test-studio-uploads/` only.
+- *Run as* is a System Manager's: only they can set it, start such a run, or change the test or its suite. Each run
+  checks before signing in that the test, suite and snippets were last saved by a System Manager, so a scheduled
+  run cannot be turned into someone else's session. A queued run's test and user cannot be changed.
+- Traces can only be opened by System Managers. Variables named `secret_…` are masked once stored.
+- Only a System Manager can turn a suite's read-only mode off or change what it allows.
+- A run's sessions expire after two hours if the run is killed before it ends them.
+- With outgoing blocking on, queued email is marked *Error* so it is never sent later.
+- `get_settings` needs the Test Studio role.
+- Runs can use a queue of their own (`test_studio_queue` in site config).
+- Server-side permission tests (`tests/test_permissions.py`).
+
 ### Added
 - **Value steps for reports and forms:** `store_value` (*Remember value*) and `expect_value` (*Value should be*). A
   value is named by column and row (`Valuation Rate[Voucher No=X]`, `Valuation Rate[2]`) or by field

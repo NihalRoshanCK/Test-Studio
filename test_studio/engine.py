@@ -172,6 +172,27 @@ def expand_steps(steps, load_snippet, _depth=0, _prefix="", _inputs=None, _first
 	return out
 
 
+def on_site(base_url, url):
+	"""Whether a page may be opened: only on the suite's own site (same scheme and host). Never file:// or other hosts:
+	from the server's test browser those could show the server's files or reach internal services."""
+	u, b = urlparse(url or ""), urlparse(base_url or "")
+	if b.scheme == "file":  # a folder of pages (the engine's own tests): only files inside it
+		return u.scheme == "file" and os.path.realpath(u.path).startswith(os.path.realpath(b.path).rstrip("/") + "/")
+	if base_url:
+		return (u.scheme, u.netloc) == (b.scheme, b.netloc)
+	return u.scheme in ("http", "https")
+
+
+def upload_path(name, folder):
+	"""A file to upload, from the site's upload folder only (folder None: anywhere, for tests without a site)."""
+	if not folder:
+		return name
+	path = os.path.realpath(os.path.join(folder, name or ""))
+	if not path.startswith(os.path.realpath(folder) + os.sep):
+		raise StepError(f"Files to upload come from {folder}: put the file there and give its name")
+	return path
+
+
 def resolve_url(base_url, url):
 	if base_url and not re.match(r"^\w+://", url or ""):
 		return urljoin(base_url.rstrip("/") + "/", (url or "").lstrip("/"))
@@ -232,7 +253,7 @@ def step_timeout(step, default_timeout):
 	return max(timeout, NAV_MIN_MS) if step.get("action") in NAV_ACTIONS else timeout
 
 
-def run_step(page, step, variables, base_url, default_timeout, login=None):
+def run_step(page, step, variables, base_url, default_timeout, login=None, upload_dir=None):
 	"""Execute one step against a Playwright sync Page. Raises on failure."""
 	from playwright.sync_api import expect
 
@@ -250,7 +271,14 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 
 	match action:
 		case "goto":
-			page.goto(resolve_url(base_url, sel or val), timeout=timeout)
+			url = resolve_url(base_url, sel or val)
+			if not on_site(base_url, url):
+				raise StepError(f"Only pages on the suite's site ({base_url or 'http or https'}) can be opened, not {url}")
+			page.goto(url, timeout=timeout)
+			if not on_site(base_url, page.url):  # a redirect away: show nothing of it, not even in the failure screenshot
+				away = page.url
+				page.goto("about:blank")
+				raise StepError(f"The page went off the suite's site, to {away}")
 			_signed_in(page, sel or val)
 		case "click":
 			need_sel().click(timeout=timeout)
@@ -278,7 +306,7 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 		case "hover":
 			need_sel().hover(timeout=timeout)
 		case "upload":
-			need_sel().set_input_files(val, timeout=timeout)
+			need_sel().set_input_files(upload_path(val, upload_dir), timeout=timeout)
 		case "wait":
 			page.wait_for_timeout(int(val or 1000))
 		case "wait_for":
@@ -341,7 +369,7 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 				raise StepError(f"If needs a check, one of: {', '.join(IF_CHECKS)}")
 			try:
 				run_step(page, {**step, "action": check, "timeout_ms": step.get("timeout_ms") or IF_WAIT_MS},
-					variables, base_url, default_timeout, login)
+					variables, base_url, default_timeout, login, upload_dir)
 				return True
 			except Exception:
 				return False
@@ -684,7 +712,8 @@ def _wait_until(page, done, what, timeout, confirm=False):
 
 
 def frappe_save(page, timeout):
-	saved = lambda: "/new-" not in page.url and "Not Saved" not in _status(page)
+	def saved():
+		return "/new-" not in page.url and "Not Saved" not in _status(page)
 	# a keypress can be lost (a field's dropdown has focus, a form still settling): leave the field and press
 	# Ctrl+S, then click the form's Save button, then ask the form itself
 	tries = (lambda: page.keyboard.press("Control+s"),
@@ -1099,7 +1128,8 @@ def _clean_up(page, base_url, created, timeout):
 	if not token or token == "None":
 		m = re.search(r"csrf_token\s*=\s*['\"]([^'\"]+)", page.request.get(resolve_url(base_url, "/desk"), timeout=timeout).text())
 		token = m.group(1) if m else ""
-	api = lambda method: resolve_url(base_url, f"/api/method/{method}")
+	def api(method):
+		return resolve_url(base_url, f"/api/method/{method}")
 
 	def why(r):
 		try:
@@ -1245,7 +1275,11 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					if fp is False:  # already waited the full timeout; don't wait again in run_step
 						raise StepError(f"Timed out after {timeout / 1000:.0f}s waiting for {result['target']}")
 					answer = run_step(page, {**step, "_typed_ms": DEMO_TYPE_DELAY_MS} if demo and step["action"] == "fill" else step,
-						variables, settings.get("base_url"), default_timeout, settings.get("login_session"))
+						variables, settings.get("base_url"), default_timeout, settings.get("login_session"), settings.get("upload_dir"))
+					if step["action"].startswith("store_"):
+						name = _var_name(substitute(step.get("value"), step_scope(step, variables)))
+						if name.startswith("secret_") and variables.get(name):  # read a secret off the page: mask it from here on
+							secrets.append(str(variables[name]))
 					if step["action"] == "if":
 						taken[no] = "then" if answer else "else"
 						ran = step.get("snippet") if answer else step.get("else_snippet")

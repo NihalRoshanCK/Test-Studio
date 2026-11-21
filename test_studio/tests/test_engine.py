@@ -24,6 +24,20 @@ class TestPure(unittest.TestCase):
 		self.assertEqual(branches["2.3"], [("2", "else")])
 		self.assertEqual(branches["2.3.1"], [("2", "else"), ("2.3", "then")])
 
+	def test_pages_only_on_the_suite_site(self):
+		base = "https://erp.example.com"
+		self.assertTrue(engine.on_site(base, engine.resolve_url(base, "/desk/item")))
+		for url in ("file:///etc/passwd", "http://erp.example.com/", "https://169.254.169.254/latest", "https://erp.example.com.evil.io/"):
+			self.assertFalse(engine.on_site(base, url), url)
+		self.assertFalse(engine.on_site(None, "file:///etc/passwd"))
+
+	def test_uploads_only_from_the_folder(self):
+		with tempfile.TemporaryDirectory() as d:
+			self.assertTrue(engine.upload_path("invoice.pdf", d).endswith("/invoice.pdf"))
+			for name in ("../../site_config.json", "/etc/passwd"):
+				with self.assertRaises(engine.StepError):
+					engine.upload_path(name, d)
+
 	def test_record_query(self):
 		self.assertEqual(engine.record_query("Bin.item_code[warehouse=Stores - DEMO, actual_qty>0, item_code like ITEM-0%]"),
 			("Bin", "item_code", [["warehouse", "=", "Stores - DEMO"], ["actual_qty", ">", "0"], ["item_code", "like", "ITEM-0%"]]))
@@ -119,6 +133,20 @@ class TestBrowser(unittest.TestCase):
 			)
 		self.video = video
 		return status, error, trace, results
+
+	def test_stored_secret_is_masked(self):
+		status, _e, _t, results = self.run_steps([
+			{"action": "goto", "selector": "index.html"},
+			{"action": "fill", "selector": "#user", "value": "tok-12345"},
+			{"action": "store_text", "selector": "#user", "value": "secret_key"},
+			{"action": "fill", "selector": "#user", "value": "{{secret_key}}"}], {})
+		self.assertEqual(status, "Passed")
+		self.assertNotIn("tok-12345", results[-1]["value"])
+
+	def test_goto_off_site_fails(self):
+		status, error, _t, _r = self.run_steps([{"action": "goto", "selector": "file:///etc/passwd"}], {})
+		self.assertEqual(status, "Failed")
+		self.assertIn("Only pages on the suite's site", error)
 
 	def test_if_runs_one_branch(self):
 		snips = {"Log in": [{"action": "fill", "selector": "#user", "value": "bo"}, {"action": "click", "selector": "text=Login"}],
