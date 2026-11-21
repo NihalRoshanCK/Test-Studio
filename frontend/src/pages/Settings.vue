@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from "vue";
-import { Save, Trash2, CircleCheck, CircleAlert } from "lucide-vue-next";
+import { Save, Trash2, CircleCheck, CircleAlert, Download } from "lucide-vue-next";
 import { api } from "../api";
 import { toast, toastError } from "../toast";
 
@@ -14,7 +14,7 @@ async function load() {
 async function save() {
 	saving.value = true;
 	try {
-		const { mcp_status, run_count, ...doc } = s.value;
+		const { mcp_status, run_count, browsers, ffmpeg, ...doc } = s.value;
 		await api.save({ ...doc, doctype: "Test Studio Settings", name: "Test Studio Settings" });
 		toast("Settings saved", "success");
 		await load();
@@ -27,6 +27,14 @@ async function prune() {
 		toast(n ? `Deleted ${n} old run${n > 1 ? "s" : ""} and their files` : "Nothing to clean up", "success");
 		await load();
 	} catch (e) { toastError(e); } finally { pruning.value = false; }
+}
+const installing = ref(false);
+async function installBrowsers() {
+	installing.value = true;
+	try {
+		await api.installBrowsers();
+		toast("Downloading browsers in the background. Reload this page in a few minutes.", "success");
+	} catch (e) { toastError(e); } finally { installing.value = false; }
 }
 onMounted(load);
 </script>
@@ -77,6 +85,18 @@ onMounted(load);
 							<component :is="s.mcp_status === 'running' ? CircleCheck : CircleAlert" class="h-4 w-4" />{{ s.mcp_status || 'unknown' }}</p>
 					</div>
 					<p class="border-t border-line px-4 py-3 text-xs text-muted">AI agents (Claude Code or any MCP client) use Test Studio through it. Its API key and token are on the server, in ~/.config/test-studio/mcp.env.</p>
+				</section>
+
+				<section v-if="s.browsers" class="table-card">
+					<div class="table-head flex items-center justify-between px-4 py-2.5">Browsers and video
+						<button type="button" class="btn-ghost" :disabled="installing" @click="installBrowsers"><Download class="h-4 w-4" />Install browsers</button></div>
+					<div class="grid gap-2 p-4 sm:grid-cols-4">
+						<p v-for="(ok, b) in s.browsers" :key="b" class="flex items-center gap-1.5 text-sm capitalize" :class="ok ? 'text-pass' : 'text-muted'">
+							<component :is="ok ? CircleCheck : CircleAlert" class="h-4 w-4" />{{ b }}</p>
+						<p class="flex items-center gap-1.5 text-sm" :class="s.ffmpeg ? 'text-pass' : 'text-warn'">
+							<component :is="s.ffmpeg ? CircleCheck : CircleAlert" class="h-4 w-4" />MP4 {{ s.ffmpeg ? `(${s.ffmpeg} ffmpeg)` : 'off' }}</p>
+					</div>
+					<p class="border-t border-line px-4 py-3 text-xs text-muted">Browsers download on install and on every migrate. Chromium also needs system libraries: on your own server, run <code>sudo env/bin/python -m playwright install-deps chromium</code> once.</p>
 				</section>
 
 				<div class="flex justify-end"><button class="btn-primary" type="submit" :disabled="saving"><Save class="h-4 w-4" />Save settings</button></div>

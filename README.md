@@ -125,10 +125,19 @@ Test Studio itself knows nothing about tickets.
 ```bash
 bench get-app <this repo>
 bench --site <site> install-app test_studio
-env/bin/python -m playwright install --with-deps chromium   # add firefox / webkit if you use them
 bench build --app test_studio
-sudo apt install ffmpeg   # optional: videos are saved as MP4 (plays everywhere); without it they stay WebM
 ```
+
+The app downloads its browser (Chromium, plus Firefox or WebKit if a suite uses them) when it is installed and on
+every migrate, and saves videos as MP4 with an ffmpeg it brings along. Nothing else to install on most servers.
+On a bare server where Chromium will not start (missing system libraries), run once:
+
+```bash
+sudo env/bin/python -m playwright install-deps chromium
+```
+
+**Settings → Browsers and video** shows what is installed and has an *Install browsers* button. An offline server can
+turn the download off with `bench --site <site> set-config test_studio_skip_browser_install 1`.
 
 Open **/studio**, or the Test Studio tile on the Desk apps screen. Give testers the **Test Studio User** role; they
 do not need to be System Managers. Data checks, Settings and *Run as each user* stay System Manager only.

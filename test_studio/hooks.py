@@ -298,7 +298,8 @@ add_to_apps_screen = [
 # the role has to exist before the doctypes that grant it permissions are synced
 before_migrate = ["test_studio.install.ensure_role"]
 before_install = ["test_studio.install.ensure_role"]
-after_install = ["test_studio.install.ensure_role"]
+after_install = ["test_studio.install.ensure_role", "test_studio.install.ensure_browsers"]
+after_migrate = ["test_studio.install.ensure_browsers"]
 
 website_route_rules = [{"from_route": "/studio/<path:app_path>", "to_route": "studio"}]
 

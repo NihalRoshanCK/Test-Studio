@@ -787,9 +787,22 @@ def get_settings():
 	doc = frappe.get_single(SETTINGS)
 	out = doc.as_dict()
 	if "System Manager" in frappe.get_roles():
+		from test_studio.install import browser_status
+		from test_studio.runner import ffmpeg
+
 		out["mcp_status"] = _mcp_status(doc.mcp_url)
 		out["run_count"] = frappe.db.count("Test Run")
+		out["browsers"] = _safe(browser_status, {})
+		out["ffmpeg"] = ffmpeg()[1]
 	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def install_browsers_now():
+	"""Settings: download the browsers the suites use, in the background (a few minutes the first time)."""
+	frappe.only_for("System Manager")
+	frappe.enqueue("test_studio.install.install_browsers", queue="long", timeout=1800, job_id="test_studio_install_browsers",
+		deduplicate=True)
 
 
 def runs_to_prune(runs, keep, days, now):

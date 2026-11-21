@@ -70,4 +70,5 @@ export const api = {
 	stepTimings: (test_case) => call(S + "step_timings", { test_case }, { get: true }),
 	getSettings: () => call(S + "get_settings", {}, { get: true }),
 	pruneNow: () => call(S + "prune_now", {}),
+	installBrowsers: () => call(S + "install_browsers_now", {}),
 };

@@ -420,5 +420,19 @@ class TestValues(unittest.TestCase):
 		self.assertIn("tester@example.com cannot see Valuation Rate (permission level 1)", error)
 
 
+class TestVideoTools(unittest.TestCase):
+	def test_ffmpeg_falls_back_to_the_bundled_one(self):
+		from unittest import mock
+
+		from test_studio import runner
+
+		with mock.patch("shutil.which", return_value=None):
+			exe, source = runner.ffmpeg()
+		self.assertEqual(source, "bundled")
+		self.assertTrue(pathlib.Path(exe).exists())
+		with mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"):
+			self.assertEqual(runner.ffmpeg(), ("/usr/bin/ffmpeg", "system"))
+
+
 if __name__ == "__main__":
 	unittest.main()

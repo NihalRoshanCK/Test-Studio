@@ -260,21 +260,35 @@ def execute_run(run_name, debug=False, breakpoints=None):
 	return status
 
 
+def ffmpeg():
+	"""(path, "system" | "bundled") of an ffmpeg that can write MP4, or (None, None)."""
+	import shutil
+
+	if shutil.which("ffmpeg"):
+		return shutil.which("ffmpeg"), "system"
+	try:
+		import imageio_ffmpeg
+
+		return imageio_ffmpeg.get_ffmpeg_exe(), "bundled"
+	except Exception:  # not installed, or no binary for this platform
+		return None, None
+
+
 def _as_mp4(video):
 	"""The browser records WebM; MP4 (H.264) plays everywhere (phones, slides, chat apps). Keeps the WebM when
 	ffmpeg is missing or fails."""
-	import shutil
 	import subprocess
 	import tempfile
 
-	if not video or not shutil.which("ffmpeg"):
+	exe, _source = ffmpeg()
+	if not video or not exe:
 		return video, "webm"
 	with tempfile.TemporaryDirectory(prefix="ts-mp4-") as tmp:
 		src, out = os.path.join(tmp, "in.webm"), os.path.join(tmp, "out.mp4")
 		with open(src, "wb") as fh:
 			fh.write(video)
 		try:
-			subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+			subprocess.run([exe, "-v", "error", "-y", "-i", src, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
 				"-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out], check=True, timeout=900, capture_output=True)
 			with open(out, "rb") as fh:
 				return fh.read(), "mp4"

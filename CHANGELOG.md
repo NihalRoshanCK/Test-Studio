@@ -4,6 +4,14 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added
+- The app installs its own browsers: Chromium (and Firefox or WebKit when a suite uses them) download on install
+  and on every migrate, with no sudo. **Settings → Browsers and video** shows what is installed and has an
+  *Install browsers* button. `test_studio_skip_browser_install` in site config turns the download off.
+- Videos are MP4 without a system ffmpeg: the app depends on `imageio-ffmpeg`, which brings one (a GPL build).
+  A system ffmpeg is still used first.
+- Chromium's system libraries are listed in `pyproject.toml` for Frappe Cloud deploys.
+
 ### Security
 - Tests and the live browser open pages on the suite's own site only: no `file://`, other hosts or internal
   addresses. A redirect away fails the step. Only a System Manager can point a suite at another site.
