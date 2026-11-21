@@ -299,11 +299,15 @@ def run_test_case(name, debug=0, breakpoints=None, detached=0, run_as=None):
 	"""debug=1 runs in a detached process (it may sit paused) instead of occupying a worker.
 	detached=1 also runs outside the worker queue, without pausing: for a caller that itself holds a worker
 	(an automation waiting on the result) and would otherwise wait for its own run.
-	run_as signs the run in as that user (Run again on a run-as run), like run_as_users: System Manager only."""
+	run_as signs the run in as that user; by default the first of the test's Run As Users. Signing in as someone
+	else needs no password, so like run_as_users that is for a System Manager only."""
 	frappe.has_permission("Test Case", "read", name, throw=True)
 	frappe.has_permission("Test Run", "create", throw=True)
-	if run_as:
-		frappe.only_for("System Manager")
+	if not run_as:
+		run_as = next((u.strip() for u in (frappe.db.get_value("Test Case", name, "run_as") or "").splitlines() if u.strip()), None)
+	if run_as and run_as != frappe.session.user and "System Manager" not in frappe.get_roles():
+		frappe.throw(_("This test signs in as {0}. Only a System Manager can run a test as another user.").format(run_as),
+			frappe.PermissionError)
 	if frappe.utils.cint(detached) or frappe.utils.cint(debug):
 		_check_capacity()
 	run = create_run(name, run_as=run_as or None)
