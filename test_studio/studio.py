@@ -7,6 +7,7 @@ expiring state key and an expiring frame key that the Studio polls.
 
 import base64
 import pickle
+import re
 import json
 import os
 import subprocess
@@ -70,6 +71,64 @@ ELEMENT_INFO_JS = r"""
 		candidates: c, tag, type: el.type || '', text: text.slice(0, 120), value: el.value ?? null,
 		options: tag === 'SELECT' ? [...el.options].map((o) => ({ value: o.value, label: clean(o.label) })) : null,
 	};
+}
+"""
+
+# A click on a report cell or a form field, named the way a value step reads it (see engine.READ_VALUE_JS):
+# "Valuation Rate[Serial No=SN…]" or "items[Item Code=X].rate". The row is named by another column's value
+# when that value is unique, else by its number. Returns null anywhere else.
+VALUE_SPEC_JS = r"""
+(pt) => {
+	const raw = document.elementFromPoint(pt[0], pt[1]);
+	if (!raw || !window.frappe) return null;
+	const norm = (s) => String(s ?? '').trim().toLowerCase();
+	const route = (frappe.get_route && frappe.get_route()) || [];
+	const dt = (route[0] === 'query-report' && frappe.query_report && frappe.query_report.datatable)
+		|| (route[0] === 'List' && window.cur_list && cur_list.datatable);
+	const cellEl = raw.closest('.dt-cell');
+	if (dt && cellEl && !/dt-cell--(header|filter)/.test(cellEl.className)) {
+		const c = +(cellEl.className.match(/dt-cell--col-(\d+)/) || [])[1], r = +(cellEl.className.match(/dt-cell--row-(\d+)/) || [])[1];
+		const dm = dt.datamanager, col = dm.getColumn(c);
+		if (isNaN(c) || isNaN(r) || !col || col.id === '_rowIndex' || col.id === '_checkbox') return null;
+		const rows = dm.getRows(), pos = rows.findIndex((row) => row[0] && row[0].rowIndex === r);
+		if (pos < 0) return null;
+		const cols = dm.getColumns().filter((x) => x.id !== '_rowIndex' && x.id !== '_checkbox' && x.colIndex !== c);
+		const at = (row, k) => row[k.colIndex] && row[k.colIndex].content;
+		// the row's name: a unique value, from an identifier column (Voucher No, Serial No, Item Code…) if there is one;
+		// never a number, date or time, which say nothing about which row it is
+		const unique = (k) => { const v = String(at(rows[pos], k) ?? '').trim();
+			return v && typeof at(rows[pos], k) !== 'number' && !/^\d{1,4}[-/.:]\d{1,2}/.test(v)
+				&& rows.filter((row) => norm(at(row, k)) === norm(v)).length === 1; };
+		const idLike = (k) => /(^|[ _])(no|name|id|code|vin)$/i.test(String(k.content || k.id).trim()) || /_(no|name|id|code)$/.test(k.id);
+		const key = cols.find((k) => idLike(k) && unique(k)) || cols.find(unique);
+		const label = col.content || col.id;
+		return { spec: `${label}[${key ? `${key.content || key.id}=${String(at(rows[pos], key)).trim()}` : pos + 1}]`,
+			label, text: cellEl.innerText.trim() || String(at(rows[pos], col) ?? ''),
+			cell: `.page-container:visible .dt-cell--${c}-${r}` };
+	}
+	const frm = route[0] === 'Form' && window.cur_frm;
+	if (!frm) return null;
+	const named = (doctype, df) => {  // a label when it is unique in the doctype, else the fieldname
+		const same = frappe.get_meta(doctype).fields.filter((f) => df.label && norm(f.label) === norm(df.label)
+			&& !['Section Break', 'Column Break', 'Tab Break', 'HTML', 'Button', 'Heading', 'Fold'].includes(f.fieldtype));
+		return same.length === 1 ? df.label : df.fieldname;
+	};
+	const gridRow = raw.closest('.grid-row[data-idx]'), table = gridRow && gridRow.closest('.frappe-control[data-fieldtype="Table"]');
+	if (table) {
+		const t = table.dataset.fieldname, idx = +gridRow.dataset.idx, fEl = raw.closest('[data-fieldname]');
+		const tdf = frappe.meta.get_docfield(frm.doctype, t), rows = frm.doc[t] || [], row = rows[idx - 1];
+		const f = fEl && fEl.dataset.fieldname, cdf = f && frappe.meta.get_docfield(tdf.options, f);
+		if (!cdf || !row) return null;
+		const key = frappe.get_meta(tdf.options).fields.find((k) => k.in_list_view && k.fieldname !== f &&
+			String(row[k.fieldname] ?? '').trim() && rows.filter((x) => norm(x[k.fieldname]) === norm(row[k.fieldname])).length === 1);
+		const rowSpec = key ? `${named(tdf.options, key)}=${String(row[key.fieldname]).trim()}` : idx;
+		return { spec: `${t}[${rowSpec}].${named(tdf.options, cdf)}`, label: cdf.label || f, text: String(row[f] ?? ''),
+			cell: `.page-container:visible [data-fieldname="${t}"] .grid-row[data-idx="${idx}"] [data-fieldname="${f}"]` };
+	}
+	const ctl = raw.closest('.frappe-control[data-fieldname]'), df = ctl && frappe.meta.get_docfield(frm.doctype, ctl.dataset.fieldname);
+	if (!df || ['Section Break', 'Column Break', 'Tab Break', 'Table', 'HTML', 'Button'].includes(df.fieldtype)) return null;
+	return { spec: named(frm.doctype, df), label: df.label || df.fieldname, text: String(frm.doc[df.fieldname] ?? ''),
+		cell: `.page-container:visible .frappe-control[data-fieldname="${df.fieldname}"]` };
 }
 """
 
@@ -207,7 +266,7 @@ def make_run_live(run_name, debug=False, breakpoints=()):
 
 
 class Session:
-	MODES = ("interact", "pick", "assert_visible", "assert_text")
+	MODES = ("interact", "pick", "assert_visible", "assert_text", "store_value")
 
 	def __init__(self, sid, page, base_url):
 		self.sid, self.page, self.base_url = sid, page, (base_url or "").rstrip("/")
@@ -272,10 +331,22 @@ class Session:
 				page.mouse.click(*pt)
 				return self.settle()
 			sel, mode = info["selector"], st["mode"]
+			# a report cell or form field: value steps name it by column and row, not by its place on the page
+			vs = _safe(lambda: page.evaluate(VALUE_SPEC_JS, pt), None) if mode in ("pick", "assert_text", "store_value") else None
 			if mode == "pick":
 				st["seq"] += 1
-				st["picked"] = {"seq": st["seq"], "selector": sel, "candidates": info["unique"] or [sel], "text": info["text"]}
+				st["picked"] = {"seq": st["seq"], "selector": sel, "candidates": info["unique"] or [sel], "text": info["text"],
+					"value_spec": vs and vs["spec"]}
 				self.highlight(sel)
+			elif mode == "store_value":
+				if not vs:
+					st["error"] = "Click a value in a report or on a form to remember it."
+				else:
+					self.record({"action": "store_value", "selector": vs["spec"], "value": re.sub(r"\W+", "_", vs["label"].lower()).strip("_")})
+					self.highlight(vs["cell"])
+			elif mode == "assert_text" and vs:
+				self.record({"action": "expect_value", "selector": vs["spec"], "value": vs["text"][:80]})
+				self.highlight(vs["cell"])
 			elif mode == "assert_visible":
 				self.record({"action": "assert_visible", "selector": sel})
 				self.highlight(sel)

@@ -275,5 +275,79 @@ class TestBrowser(unittest.TestCase):
 		self.assertIn("no longer happens", results[1]["error"])
 
 
+# A stand-in for Frappe's desk: a query report (DataTable) and a form with an items table, enough for value steps.
+FRAPPE_STUB = """<html><body><div class="page-container"><div id="out"></div></div><script>
+const page = () => location.hash.slice(1);  // a hash change keeps the document, as a desk route change does
+const cols = [{colIndex: 0, id: '_rowIndex', content: ''}, {colIndex: 1, id: 'serial_no', content: 'Serial No'},
+	{colIndex: 2, id: 'valuation_rate', content: 'Valuation Rate'}];
+const data = [['S1', 18748.41], ['S2', 12345.6712]];
+const rows = data.map((r, i) => [{rowIndex: i, content: i + 1}, {rowIndex: i, content: r[0]}, {rowIndex: i, content: r[1]}]);
+window.frappe = {boot: {sysdefaults: {number_format: '#,###.##'}},
+	get_route: () => page() === 'report' ? ['query-report', 'Ledger'] : ['Form', 'Purchase Receipt', 'GRN-1'],
+	query_report: {datatable: {datamanager: {getColumns: () => cols, getRows: () => rows}, rowmanager: {scrollToRow() {}}}},
+	get_meta: (dt) => ({fields: dt === 'Purchase Receipt'
+		? [{fieldname: 'items_section', label: 'Items', fieldtype: 'Section Break'}, {fieldname: 'items', label: 'Items', fieldtype: 'Table', options: 'Purchase Receipt Item'}, {fieldname: 'grand_total', label: 'Grand Total'}]
+		: [{fieldname: 'item_code', label: 'Item Code'}, {fieldname: 'rate', label: 'Rate'}, {fieldname: 'valuation_rate', label: 'Valuation Rate', permlevel: 1}]}),
+	session: {user: 'tester@example.com'}};
+window.cur_frm = {doctype: 'Purchase Receipt', perm: [{read: 1}], doc: {grand_total: 37272.76, items: [{item_code: 'A', rate: 18748.41}, {item_code: 'B', rate: 12345.67}]}};
+document.getElementById('out').innerHTML = rows.map((r) => `<div class="dt-cell dt-cell--2-${r[0].rowIndex}">${r[2].content}</div>`).join('');
+</script></body></html>"""
+
+
+class TestValues(unittest.TestCase):
+	def test_value_matches(self):
+		m = lambda num, exp_num, dec, op, exp, tol=None, value=None: engine.value_matches(
+			{"num": num, "expected_num": exp_num, "expected_decimals": dec, "value": value}, op, exp, tol)
+		self.assertTrue(m(12345.6712, 12345.67, 2, None, "12,345.67"))  # compared at the expected decimals
+		self.assertFalse(m(12345.6712, 12345.6713, 4, None, "12345.6713"))
+		self.assertTrue(m(12345.68, 12345.67, 2, None, "12345.67", "0.01"))
+		self.assertTrue(m(5, 0, 0, ">", "0"))
+		self.assertFalse(m(0, 0, 0, ">", "0"))
+		self.assertTrue(m(0, 0, 0, ">=", "0"))
+		self.assertTrue(m(None, None, 0, None, "active", value="Active"))
+		self.assertTrue(m(None, None, 0, "!=", "Closed", value="Active"))
+		self.assertFalse(m(None, None, 0, ">", "x", value="y"))  # text has no order
+
+	def run_pages(self, steps):
+		with tempfile.TemporaryDirectory() as d:
+			pathlib.Path(d, "index.html").write_text(FRAPPE_STUB)
+			results = []
+			status, error, _t, _v = engine.run_case(
+				[(str(i), s) for i, s in enumerate(steps, 1)], {}, [],
+				{"base_url": pathlib.Path(d).as_uri(), "default_timeout_ms": 1500}, lambda r, shot: results.append(r))
+		return status, error, results
+
+	def test_compare_a_form_value_with_a_report(self):
+		status, error, _r = self.run_pages([
+			{"action": "goto", "selector": "index.html#form"},
+			{"action": "store_value", "selector": "Items[Item Code=B].rate", "value": "grn_rate"},  # the table, not its section
+			{"action": "expect_value", "selector": "Grand Total", "value": "37,272.76"},
+			{"action": "goto", "selector": "index.html#report"},
+			{"action": "expect_value", "selector": "Valuation Rate[Serial No=S2]", "value": "{{grn_rate}}"},
+			{"action": "expect_value", "selector": "Valuation Rate[1]", "value": "> {{grn_rate}}"},
+			{"action": "expect_value", "selector": "valuation_rate", "value": "$ 18,748.41"},
+		])
+		self.assertEqual((status, error), ("Passed", ""))
+
+	def test_value_failures_say_what_and_where(self):
+		_s, _e, results = self.run_pages([
+			{"action": "goto", "selector": "index.html#report"},
+			{"action": "expect_value", "selector": "Valuation Rate[Serial No=S1]", "value": "12,345.67", "continue_on_failure": 1},
+			{"action": "expect_value", "selector": "Rate[1]", "value": "1", "continue_on_failure": 1},
+			{"action": "expect_value", "selector": "Valuation Rate[Serial No=S9]", "value": "1", "continue_on_failure": 1},
+		])
+		errors = [r.get("error", "") for r in results[1:]]
+		self.assertIn("Valuation Rate [Serial No=S1]: expected 12,345.67, found 18748.41", errors[0])
+		self.assertIn('No column "Rate". Columns: Serial No, Valuation Rate', errors[1])
+		self.assertIn("No row where Serial No is S9 (2 rows)", errors[2])
+
+	def test_a_field_the_user_cannot_see_is_an_error_not_zero(self):
+		_s, error, _r = self.run_pages([
+			{"action": "goto", "selector": "index.html#form"},
+			{"action": "store_value", "selector": "items[1].valuation_rate", "value": "v"},
+		])
+		self.assertIn("tester@example.com cannot see Valuation Rate (permission level 1)", error)
+
+
 if __name__ == "__main__":
 	unittest.main()

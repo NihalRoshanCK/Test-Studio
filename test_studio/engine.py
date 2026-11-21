@@ -282,6 +282,10 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 			el = need_sel().first
 			tag = el.evaluate("e => e.tagName")
 			variables[_var_name(val)] = (el.input_value(timeout=timeout) if tag in ("INPUT", "TEXTAREA", "SELECT") else el.inner_text(timeout=timeout)).strip()
+		case "store_value":
+			variables[_var_name(val)] = _plain(_read_value(page, sel, timeout)["value"])
+		case "expect_value":
+			_expect_value(page, sel, val, timeout)
 		case "screenshot":
 			pass  # the caller captures a screenshot for this action
 		case "viewport":  # e.g. 390x844 to show a page at phone width
@@ -312,6 +316,162 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 
 
 # ---------- Frappe desk helpers ----------
+# ---------- values in reports and forms ----------
+# A value is named the way a reader names it, and read from Frappe's own data, not scraped from the screen:
+#   report: "Valuation Rate" (first row), "Valuation Rate[3]", "Valuation Rate[Serial No=SN…]"
+#   form:   "Grand Total", "items[2].rate", "items[Item Code=GWJP657001].rate"  (fieldname or label)
+# It returns the raw value (a number stays a number), where it was found, and the cell or field to show.
+READ_VALUE_JS = r"""
+([spec, expected, reveal]) => {
+	const norm = (s) => String(s ?? '').trim().toLowerCase();
+	const info = typeof get_number_format_info === 'function'
+		? get_number_format_info(frappe.boot.sysdefaults.number_format || '#,###.##') : { decimal_str: '.' };
+	// a number as people write it: "12,345.67", "$ 12,345.67", "AED 12,345.67", "-30.75"; not "ABC1234567"
+	const num = (v) => {
+		if (typeof v === 'number') return v;
+		const m = String(v ?? '').trim().match(/^(-?)\s*(?:[A-Z]{3}\s+|[^\w\s-]{1,3}\s*)?(-?\d[\d.,' ]*?)\s*(?:[A-Z]{3}|[^\w\s.,-]{1,3}|%)?$/);
+		if (!m) return null;
+		const n = typeof flt === 'function' ? flt(m[2]) : parseFloat(m[2].replace(/,/g, ''));
+		return m[1] ? -n : n;
+	};
+	const decimals = (v) => {
+		const s = String(v ?? ''), i = s.lastIndexOf(typeof v === 'number' ? '.' : info.decimal_str);
+		return i < 0 ? 0 : (s.slice(i + 1).match(/^\d+/) || [''])[0].length;
+	};
+	const pickRow = (rows, rowSpec, cellOf, colOf, what) => {  // rowSpec: "", "3" or "Key=Value"
+		if (!rows.length) return { error: `The ${what} has no rows` };
+		if (!rowSpec) return { i: 0 };
+		if (/^\d+$/.test(rowSpec)) {
+			const i = +rowSpec - 1;
+			return i < rows.length ? { i } : { error: `Row ${rowSpec} does not exist: the ${what} has ${rows.length} rows` };
+		}
+		const eq = rowSpec.indexOf('=');
+		if (eq < 0) return { error: `Write the row as a number or Column=Value, not "${rowSpec}"` };
+		const key = colOf(rowSpec.slice(0, eq));
+		if (key.error) return key;
+		const want = rowSpec.slice(eq + 1).trim();
+		const i = rows.findIndex((r) => { const v = cellOf(r, key); return norm(v) === norm(want) || (num(v) !== null && num(v) === num(want)); });
+		return i < 0 ? { error: `No row where ${key.label} is ${want} (${rows.length} rows)` } : { i };
+	};
+	const out = (value, where, cell) => ({ ok: true, value, num: num(value), where, cell,
+		expected_num: num(expected), expected_decimals: decimals(expected) });
+	const route = (frappe.get_route && frappe.get_route()) || [];
+	const dt = (route[0] === 'query-report' && frappe.query_report && frappe.query_report.datatable)
+		|| (route[0] === 'List' && window.cur_list && cur_list.datatable);
+	if (dt) {
+		const dm = dt.datamanager, cols = dm.getColumns().filter((c) => c.id !== '_rowIndex' && c.id !== '_checkbox');
+		const colOf = (k) => {
+			const c = cols.find((c) => norm(c.content) === norm(k) || norm(c.id) === norm(k));
+			return c ? { i: c.colIndex, label: c.content || c.id }
+				: { error: `No column "${k.trim()}". Columns: ${cols.map((c) => c.content || c.id).join(', ')}` };
+		};
+		const m = spec.match(/^(.+?)\s*(?:\[\s*(.*?)\s*\])?$/);
+		const col = colOf(m[1]);
+		if (col.error) return col;
+		const rows = dm.getRows(), r = pickRow(rows, m[2], (row, k) => row[k.i] && row[k.i].content, colOf, 'report');
+		if (r.error) return r;
+		const rowIndex = rows[r.i][0] ? rows[r.i][0].rowIndex : r.i;
+		if (reveal && !document.querySelector(`.dt-cell--${col.i}-${rowIndex}`)) dt.rowmanager.scrollToRow(rowIndex);
+		return out(rows[r.i][col.i] && rows[r.i][col.i].content,
+			`${col.label}` + (m[2] ? ` [${m[2]}]` : ' [row 1]'), `.page-container:visible .dt-cell--${col.i}-${rowIndex}`);
+	}
+	const frm = route[0] === 'Form' && window.cur_frm;
+	if (!frm) return { error: 'This page has no report table or form to read a value from' };
+	const LAYOUT = ['Section Break', 'Column Break', 'Tab Break', 'HTML', 'Button', 'Heading', 'Fold'];
+	const fieldOf = (doctype) => (k) => {
+		const fields = frappe.get_meta(doctype).fields.filter((f) => !LAYOUT.includes(f.fieldtype));  // an "Items" section is not the Items table
+		const f = fields.find((f) => f.fieldname === k.trim()) || fields.find((f) => norm(f.label) === norm(k));
+		return f ? { i: f.fieldname, label: f.label || f.fieldname, df: f } : { error: `No field "${k.trim()}" in ${doctype}` };
+	};
+	// a field above the user's permission level reaches the form as 0 or empty: say so, never compare that
+	// (the server applies the same rule: roles with read at that level; Administrator passes every level)
+	const unreadable = (f) => f.df.permlevel && frappe.session.user !== 'Administrator' && !(frm.perm && frm.perm[f.df.permlevel] && frm.perm[f.df.permlevel].read)
+		? { error: `${frappe.session.user} cannot see ${f.label} (permission level ${f.df.permlevel}); log in as a user who can` } : null;
+	const m = spec.match(/^(.+?)\s*\[\s*(.*?)\s*\]\s*\.\s*(.+)$/);
+	if (!m) {
+		const f = fieldOf(frm.doctype)(spec);
+		if (f.error || unreadable(f)) return f.error ? f : unreadable(f);
+		return out(frm.doc[f.i], f.label, `.page-container:visible .frappe-control[data-fieldname="${f.i}"]`);
+	}
+	const t = fieldOf(frm.doctype)(m[1]);
+	if (t.error) return t;
+	if (t.df.fieldtype !== 'Table') return { error: `${t.label} is not a table` };
+	const rows = frm.doc[t.i] || [], cf = fieldOf(t.df.options), f = cf(m[3]);
+	if (f.error || unreadable(f)) return f.error ? f : unreadable(f);
+	const r = pickRow(rows, m[2], (row, k) => row[k.i], cf, `${t.label} table`);
+	if (r.error) return r;
+	const pager = reveal && frm.fields_dict[t.i] && frm.fields_dict[t.i].grid && frm.fields_dict[t.i].grid.grid_pagination;
+	if (pager) {  // a long table shows 50 rows a page: turn to the row's page
+		const at = Math.ceil((r.i + 1) / pager.page_length);
+		if (at !== pager.page_index) pager.go_to_page(at);
+	}
+	const rowSel = `.page-container:visible [data-fieldname="${t.i}"] .grid-row[data-idx="${r.i + 1}"]`;
+	return { ...out(rows[r.i][f.i], `${t.label} row ${r.i + 1}: ${f.label}`, `${rowSel} [data-fieldname="${f.i}"]`), row: rowSel };
+}
+"""
+VALUE_OP_RE = re.compile(r"\s*(>=|<=|!=|>|<|=)?\s*(.*?)(?:\s*(?:±|\+/-|\+-)\s*(\d+(?:\.\d+)?))?\s*", re.S)
+
+
+def _plain(value):
+	"""A read value as a variable: 12345.67 stays 12345.67, 3.0 becomes 3, None becomes ''."""
+	if isinstance(value, float) and value.is_integer():
+		return str(int(value))
+	return "" if value is None else str(value)
+
+
+def _read_value(page, spec, timeout, expected="", until=None):
+	"""Poll READ_VALUE_JS until it finds the value (and until(r) holds), or raise with the last reason."""
+	end, r = time.monotonic() + timeout / 1000, {}
+	while True:
+		try:
+			r = page.evaluate(READ_VALUE_JS, [spec or "", expected, False])
+		except Exception as e:  # the page is still loading Frappe
+			r = {"error": str(e).split("\n")[0]}
+		if r.get("ok") and (until is None or until(r)):
+			return r
+		if time.monotonic() >= end:
+			if r.get("ok"):
+				return r
+			raise StepError(r.get("error") or f"Could not read {spec}")
+		page.wait_for_timeout(250)
+
+
+def value_matches(r, op, expected, tol):
+	"""Compare a read value with what a step expects. Numbers compare as numbers, at the expected number's
+	decimals (12,345.67 matches 12345.6712) or within ± tol; anything else compares as trimmed text."""
+	a, b = r.get("num"), r.get("expected_num")
+	if a is not None and b is not None:
+		eq = abs(a - b) <= float(tol) if tol else abs(round(a, r.get("expected_decimals") or 0) - b) < 1e-9
+		return {None: eq, "=": eq, "!=": not eq, ">": a > b and not eq, "<": a < b and not eq,
+			">=": a > b or eq, "<=": a < b or eq}[op]
+	if op in (">", "<", ">=", "<="):
+		return False
+	eq = str(r.get("value") if r.get("value") is not None else "").strip().lower() == expected.strip().lower()
+	return not eq if op == "!=" else eq
+
+
+def _expect_value(page, spec, value, timeout):
+	op, expected, tol = VALUE_OP_RE.fullmatch(value or "").groups()
+	r = _read_value(page, spec, timeout, expected, lambda r: value_matches(r, op, expected, tol))
+	if not value_matches(r, op, expected, tol):
+		want = f"{op or ''} {expected}".strip() + (f" ± {tol}" if tol else "")
+		raise StepError(f"{r['where']}: expected {want}, found {_plain(r.get('value')) or '(empty)'}")
+
+
+def value_target(page, spec):
+	"""The cell or field a value step read, scrolled into the table's view, and what it holds (presentation)."""
+	try:
+		r = page.evaluate(READ_VALUE_JS, [spec or "", "", True])
+		if r.get("ok"):
+			page.wait_for_timeout(150)  # let a scrolled table draw the row
+			cell = page.locator(r["cell"])
+			if r.get("row") and not cell.count():  # a field that is not a grid column: show its row
+				cell = page.locator(r["row"])
+			return cell, f"Found {_plain(r.get('value')) or '(empty)'} in {r['where']}"
+	except Exception:
+		pass
+	return None, ""
+
 # Frappe keeps previous pages in the DOM (hidden), so every lookup is scoped to what is visible.
 STATUS = ".page-head:visible .page-indicator-pill, .page-head:visible .indicator-pill >> nth=0"
 ROW_FIELD_RE = re.compile(r"^\s*(.+?)\s*\[\s*(\d+)\s*\]\s*\.\s*(.+?)\s*$")
@@ -529,6 +689,7 @@ def _heal(page, step, variables, base_url, default_timeout):
 # the page title and filters a viewer needs.
 PRESENT_SLOW_MO_MS, PRESENT_PAUSE_MS = 400, 2500  # long enough to read a two-line caption
 OUTLINED = {"click", "dblclick", "fill", "type", "select", "check", "uncheck", "hover", "upload"}
+VALUE_ACTIONS = {"store_value", "expect_value"}  # read from a report or form, see READ_VALUE_JS
 ASSERT_OUTLINED = {"assert_visible", "assert_text", "assert_value", "assert_count", "wait_for", "store_text"}
 # The caption's words live in data attributes drawn by CSS, so they are not page text: a step's
 # text= selector or assertion can never match the caption itself.
@@ -557,9 +718,10 @@ CAPTION_JS = r"""
 	Object.assign(bar.querySelector('#ts-result').dataset, {text: result || '', tone: tone || ''});
 }
 """
-OUTLINE_JS = "e => { e.scrollIntoView({block: 'center'}); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '2px'; e.dataset.tsOutline = 1; }"
-# every match of a check, so a count or a value is visible on screen, not only the first one
-OUTLINE_ALL_JS = "es => { es.slice(0, 50).forEach(e => { e.style.outline = '2px solid #f59e0b'; e.style.outlineOffset = '1px'; e.dataset.tsOutline = 1; }); }"
+OUTLINE_JS = "e => { e.scrollIntoView({block: 'center'}); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '-3px'; e.dataset.tsOutline = 1; }"
+# every match of a check, so a count or a value is visible on screen, not only the first one.
+# Outlines sit inside the element: a table cell clips anything drawn outside it.
+OUTLINE_ALL_JS = "es => { es.slice(0, 50).forEach(e => { e.style.outline = '2px solid #f59e0b'; e.style.outlineOffset = '-2px'; e.dataset.tsOutline = 1; }); }"
 # video has no mouse pointer: draw one that glides to the step's element (from where the last step left it,
 # also across a page load), and for a click a ring where it lands. Returns the new position.
 POINTER_JS = """(e, [click, from]) => {
@@ -724,6 +886,8 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					if present:  # a navigation wipes the caption; draw it again with what the step saw, then let the viewer read it
 						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
 						seen = _observed(checked, step["action"]) if checked is not None else ""
+						if step["action"] in VALUE_ACTIONS:
+							checked, seen = value_target(page, result["target"])
 						_present(page, *caption, checked, "✓ Passed" + (f": {seen}" if seen else ""), "pass", every=True)
 						page.wait_for_timeout(PRESENT_PAUSE_MS)
 					result["status"] = "Passed"
@@ -748,6 +912,8 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						is_known = bool(known and known in msg)
 						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
 						seen = _observed(checked, step["action"]) if checked is not None else ""
+						if step["action"] in VALUE_ACTIONS:
+							checked, seen = value_target(page, result["target"])
 						words = ("⚠ Known issue: " if is_known else "✗ Failed: ") + _failure_words(msg)
 						_present(page, *caption, checked, words + (f"\n{seen}" if seen and seen not in words else ""),
 							"known" if is_known else "fail", every=True)

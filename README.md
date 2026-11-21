@@ -60,12 +60,18 @@ can write, run and fix tests too.
 ## Features
 
 ### Building tests
-- **29 sentence-like actions:** `login`, `new_doc`, `set_field`, `save`, `workflow`, `expect_status`,
-  `create_from`, `run_snippet`, `assert_*`, `store_*`, `goto`, `click`, `fill`, `wait_for`, `screenshot` and more.
+- **32 sentence-like actions:** `login`, `new_doc`, `set_field`, `save`, `workflow`, `expect_status`,
+  `create_from`, `run_snippet`, `expect_value`, `assert_*`, `store_*`, `goto`, `click`, `fill`, `wait_for`, `screenshot` and more.
   Any Playwright selector works where a selector is needed.
 - **Variables everywhere:** `{{customer}}`, suite variables, test overrides, snippet inputs, the values a step
   remembered (`store_text`), and the built-in `{{today}}` in the site's date format. **Secrets** are encrypted,
   masked as `••••` in every result, and exported as `process.env[...]`.
+- **Values in reports and forms, by name:** `Valuation Rate[Voucher No=GAA-PRV-00032]` on a report,
+  `items[VIN=SN…].valuation_rate` or `Grand Total` on a form. *Remember value* on one page and *Value should be*
+  `{{grn_rate}}` on another compares the two. Numbers compare as numbers (`$ 12,345.67` equals `12345.67`), with
+  `> < >= <= !=` and `± 0.01`. Values are read from Frappe's own data, so moved columns, sorting and paging do
+  not break them. A field the user is not allowed to see fails the step instead of reading as 0. In the
+  recorder, *Check text* and *Remember value* name a clicked report cell or form field this way.
 - **Data-driven tests:** paste a CSV table under *Test data rows*. The steps run once per row, each row reports on its
   own, and a failing row does not stop the others.
 - **Keep going:** per step, per test or per suite, so one failure does not hide the rest.

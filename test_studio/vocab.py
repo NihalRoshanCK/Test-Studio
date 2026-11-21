@@ -32,6 +32,8 @@ ACTIONS = {
 	"assert_count": ("Exactly N elements must match", "selector, value = N"),
 	"assert_url": ("The URL must contain text", "value"),
 	"assert_title": ("The page title must contain text", "value"),
+	"store_value": ("Remember a value from a report or form", "selector = Column (first row), Column[3], Column[Key Column=Key Value]; on a form: Field or items[2].rate or items[Item Code=X].rate; value = variable name"),
+	"expect_value": ("A report or form value must match", "selector as store_value; value = expected, e.g. 12,345.67 or {{grn_rate}}; numbers compare as numbers; may start with > < >= <= != and end with ± 0.01"),
 	"screenshot": ("Add a screenshot to the report", "no inputs"),
 	"viewport": ("Change the screen size, e.g. to phone width", "value = WIDTHxHEIGHT, e.g. 390x844"),
 }
@@ -69,6 +71,8 @@ def sentence(step):
 			given = ", ".join(f"{k}={v}" for k, v in _inputs(step).items())
 			return f"Run snippet '{step.get('snippet') or step.get('group') or sel}'" + (f" with {given}" if given else "")
 		case "store_url": return f"Remember this page as {{{{{val}}}}}"
+		case "store_value": return f"Remember {sel} as {{{{{val}}}}}"
+		case "expect_value": return f"{sel} should be {val}"
 		case "goto": return f"Open {sel or val}"
 		case "assert_visible": return f"Check {_shown(sel)} is on screen"
 		case "assert_hidden": return f"Check {_shown(sel)} is not on screen"

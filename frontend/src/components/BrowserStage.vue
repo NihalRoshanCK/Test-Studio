@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
-import { ArrowLeft, ArrowRight, RotateCw, X, Maximize2, Minimize2, MousePointerClick, Crosshair, Eye, Type, Play, StepForward, Square, Globe } from "lucide-vue-next";
+import { ArrowLeft, ArrowRight, RotateCw, X, Maximize2, Minimize2, MousePointerClick, Crosshair, Eye, Type, Play, StepForward, Square, Globe, Bookmark } from "lucide-vue-next";
 import RunRibbon from "./RunRibbon.vue";
 
 const props = defineProps({ session: Object, run: Object, total: Number, wide: Boolean, hasTest: Boolean, selected: String });
@@ -16,7 +16,8 @@ const modes = [
 	{ k: "interact", label: "Use page", icon: MousePointerClick, tip: "Click and type on the page. Actions are recorded when recording is on." },
 	{ k: "pick", label: "Pick", icon: Crosshair, tip: "Click an element to use its selector" },
 	{ k: "assert_visible", label: "Check visible", icon: Eye, tip: "Click an element to add a visibility check" },
-	{ k: "assert_text", label: "Check text", icon: Type, tip: "Click an element to add a text check" },
+	{ k: "assert_text", label: "Check text", icon: Type, tip: "Click an element to add a text check. In a report or on a form it checks that cell's value." },
+	{ k: "store_value", label: "Remember value", icon: Bookmark, tip: "Click a value in a report or on a form to remember it, then compare it on another page" },
 ];
 
 const img = ref(null);

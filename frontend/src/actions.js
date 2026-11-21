@@ -35,11 +35,13 @@ export const ACTIONS = {
 	assert_value: { group: "Check", label: "Expect value", help: "An input must have this value.", fields: [F.selector("Input", "", { pick: true }), F.value("Value", "")] },
 	assert_count: { group: "Check", label: "Expect count", help: "Exactly this many elements must match.", fields: [F.selector("Elements", "", { pick: true }), F.value("Count", "1")] },
 	assert_url: { group: "Check", label: "Expect URL", help: "The page URL must contain this.", fields: [F.value("URL contains", "/desk/")] },
+	expect_value: { group: "Check", label: "Value should be", help: "A value in a report or on a form must match. Name it by column and row: Valuation Rate[Serial No=SN…] or Valuation Rate[2]; on a form: Grand Total or items[1].rate. Numbers compare as numbers (12,345.67 = 12345.67); start with > < >= <= != or end with ± 0.01.", fields: [F.selector("Value", "Valuation Rate[Serial No={{serial}}]", { pick: true }), F.value("Should be", "{{grn_rate}}")] },
 	assert_title: { group: "Check", label: "Expect title", help: "The page title must contain this.", fields: [F.value("Title contains", "")] },
 	// Flow
 	run_snippet: { group: "Flow", label: "Run snippet", help: "Use a snippet as a building block. Give it inputs for this use, or leave them blank to use the test's and suite's variables.", fields: [{ key: "snippet", label: "Snippet", suggest: "snippets" }] },
 	store_url: { group: "Flow", label: "Remember page", help: "Save this page's address; open it later with Open page {{name}}.", fields: [F.value("Save as", "invoice_url")] },
 	store_text: { group: "Flow", label: "Remember text", help: "Save an element's text or a field's value as a variable.", fields: [F.selector("Element", "", { pick: true }), F.value("Save as", "invoice_no")] },
+	store_value: { group: "Flow", label: "Remember value", help: "Remember a value from a report or a form to compare on another page: Rate[Item Code=X] in a report, or items[1].rate on a form.", fields: [F.selector("Value", "items[1].rate", { pick: true }), F.value("Remember as", "grn_rate")] },
 	wait: { group: "Flow", label: "Wait", help: "Pause for a fixed time. Prefer Wait for.", fields: [F.value("Milliseconds", "1000")] },
 	wait_for: { group: "Flow", label: "Wait for", help: "Wait until an element appears.", fields: [F.selector("Element", "", { pick: true })] },
 	screenshot: { group: "Flow", label: "Screenshot", help: "Add a screenshot to the report.", fields: [] },
@@ -83,6 +85,8 @@ export function sentence(step) {
 		}
 		case "store_url": return [V("Remember this page as"), X(varName(val))];
 		case "store_text": return [V("Remember"), T(sel), P("as"), X(varName(val))];
+		case "store_value": return [V("Remember"), T(sel), P("as"), X(varName(val))];
+		case "expect_value": return [T(sel), P("should be"), X(val)];
 		case "wait": return [V("Wait"), X(`${val || 1000} ms`)];
 		case "screenshot": return [V("Take a screenshot")];
 		case "press": return sel ? [V("Press"), X(val), P("on"), T(sel)] : [V("Press"), X(val)];

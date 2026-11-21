@@ -75,6 +75,8 @@ const { s: session, start: startSession, stop: stopSession, cmd, setMode, setRec
 	onPick(p) {
 		const i = pickRow.value ?? activeRow.value;
 		const target = i != null ? doc.value?.steps[i] : null;
+		// value steps name a report cell or form field by column and row, not by its place on the page
+		if (target && p.value_spec && ["store_value", "expect_value"].includes(target.action)) p = { ...p, selector: p.value_spec, candidates: [p.value_spec] };
 		if (target) { target.selector = p.selector; markDirty(); }
 		else navigator.clipboard?.writeText(p.selector).catch(() => {});
 		statusMsg.value = { tone: "pass", lead: target ? `Step ${i + 1} now targets` : "Copied", code: p.selector, alts: p.candidates.filter((c) => c !== p.selector), row: i };
@@ -509,7 +511,8 @@ const modeHint = {
 	interact: "Use the page normally.",
 	pick: "Click an element to copy its selector.",
 	assert_visible: "Click an element that must be visible.",
-	assert_text: "Click an element whose text must match.",
+	assert_text: "Click an element whose text must match. In a report or on a form, click the value to check.",
+	store_value: "Click a value in a report or on a form to remember it for a later check.",
 };
 </script>
 

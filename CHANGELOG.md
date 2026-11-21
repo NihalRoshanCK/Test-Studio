@@ -5,6 +5,13 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 ## [Unreleased]
 
 ### Added
+- **Value steps for reports and forms:** `store_value` (*Remember value*) and `expect_value` (*Value should be*). A
+  value is named by column and row (`Valuation Rate[Voucher No=X]`, `Valuation Rate[2]`) or by field
+  (`Grand Total`, `items[Item Code=X].rate`) and read from Frappe's data, so a GRN can be compared with the stock
+  ledger on another page. Numbers compare as numbers, at the expected number's decimals, with `> < >= <= !=`
+  and `± tolerance`. Fields above the user's permission level fail with a clear message instead of reading 0.
+- The recorder names a clicked report cell or form field that way: *Check text* records `expect_value`, and the
+  new *Remember value* mode records `store_value`. *Pick* fills a value step's name.
 - Runs with a video show a *video* tag in the Runs list that opens the player.
 - Clicking a step in a run's timeline moves the video to that step (runs recorded from now on).
 - Presentation mode shows each step's result in the caption: what a check found (a count, a text, a value), or
