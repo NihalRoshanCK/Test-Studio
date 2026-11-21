@@ -22,6 +22,7 @@
   "record_trace",
   "record_video",
   "presentation_mode",
+  "demo_mode",
   "screenshot_each_step",
   "keep_going",
   "read_only",
@@ -116,6 +117,13 @@
    "label": "Presentation Mode",
    "depends_on": "record_video",
    "description": "For a video people will watch: each action runs slower, a caption bar names the test and the step, and the element in use is outlined."
+  },
+  {
+   "fieldname": "demo_mode",
+   "fieldtype": "Check",
+   "label": "Demo Mode",
+   "depends_on": "record_video",
+   "description": "Presentation mode played like a person presenting: the pointer stays on screen and moves along curves, checks are circled, each page is shown whole before zooming in, typing is shown key by key, and the caption reads the step's note."
   },
   {
    "fieldname": "screenshot_each_step",

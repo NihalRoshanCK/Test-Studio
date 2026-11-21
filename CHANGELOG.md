@@ -20,6 +20,10 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
   so a video makes sense without knowing the test. The caption sits like a subtitle, clear of the player's
   controls, and scales with the page width. The page pans and zooms in on what each step works on (up to 1.8×)
   and eases back out when there is nothing to show; the pointer moves with it.
+- **Demo mode** (suite setting, with video): the run plays like a person presenting it. The pointer stays on
+  screen across page loads and travels along an eased curve; each new page is shown whole before zooming in;
+  checks are circled once the pointer reaches them; typing shows key by key; the caption reads each step's
+  note, and a result appears once the view is on what it describes.
 
 ### Added
 - **Presentation mode** for suites that record video: actions run slower, a caption bar names the test, the step and

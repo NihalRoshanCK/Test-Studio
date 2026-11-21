@@ -240,7 +240,11 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 		case "dblclick":
 			need_sel().dblclick(timeout=timeout)
 		case "fill":
-			need_sel().fill(val, timeout=timeout)
+			if step.get("_typed_ms"):  # demo mode: typed the way a person types, so a viewer can read along
+				need_sel().fill("", timeout=timeout)
+				loc.press_sequentially(val or "", delay=step["_typed_ms"], timeout=timeout)
+			else:
+				need_sel().fill(val, timeout=timeout)
 		case "type":
 			need_sel().press_sequentially(val, timeout=timeout)
 		case "press":
@@ -712,20 +716,22 @@ CAPTION_JS = r"""
 		bar.append(res);
 		document.documentElement.append(css, bar);
 	}
-	if (bar.dataset.line !== line)  // a new step: the last step's outlines would point at the wrong thing
+	if (bar.dataset.line !== line) {  // a new step: the last step's outlines would point at the wrong thing
 		document.querySelectorAll('[data-ts-outline]').forEach(e => { e.style.outline = ''; e.removeAttribute('data-ts-outline'); });
+		document.getElementById('ts-circle')?.remove();
+	}
 	Object.assign(bar.dataset, {title, line, note});
 	Object.assign(bar.querySelector('#ts-result').dataset, {text: result || '', tone: tone || ''});
 }
 """
-OUTLINE_JS = "e => { e.scrollIntoView({block: 'center'}); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '-3px'; e.dataset.tsOutline = 1; }"
+OUTLINE_JS = "e => { document.documentElement.style.overflow = ''; e.scrollIntoView({block: 'center'}); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '-3px'; e.dataset.tsOutline = 1; }"
 # every match of a check, so a count or a value is visible on screen, not only the first one.
-# Outlines sit inside the element: a table cell clips anything drawn outside it.
+# Outlines sit inside the element: a table cell clips anything drawn outside it. OUTLINE_JS also lets the page
+# scroll again (see ZOOM_JS) so it can bring the next element into view.
 OUTLINE_ALL_JS = "es => { es.slice(0, 50).forEach(e => { e.style.outline = '2px solid #f59e0b'; e.style.outlineOffset = '-2px'; e.dataset.tsOutline = 1; }); }"
 # video has no mouse pointer: draw one that glides to the step's element (from where the last step left it,
 # also across a page load), and for a click a ring where it lands. Returns the new position.
-POINTER_JS = """(e, [click, from]) => {
-	const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+POINTER_MAKE = """
 	let c = document.getElementById('ts-pointer');
 	if (!c) {
 		c = document.createElement('div');
@@ -734,13 +740,28 @@ POINTER_JS = """(e, [click, from]) => {
 		c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11.5-6.6.9 3.9 7.1-2.9 1.5-3.8-7.2L4 20z" '
 			+ 'fill="#111827" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 		Object.assign(c.style, {position: 'fixed', left: '-4px', top: '-2px', zIndex: 2147483647, pointerEvents: 'none',
-			transition: 'transform .45s cubic-bezier(.3,.7,.4,1)', transform: `translate(${from[0]}px, ${from[1]}px)`});
+			transform: `translate(${from[0]}px, ${from[1]}px)`});
+		Object.assign(c.dataset, {x: from[0], y: from[1]});
 		document.documentElement.append(c);
 	}
-	c.style.transition = 'transform .45s cubic-bezier(.3,.7,.4,1)';
+"""
+# The pointer travels like a hand: along a gentle curve, eased, taking longer for longer distances. mode "click"
+# adds a ring where it clicks, "circle" rings what a check looked at. Returns [x, y, ms of the movement].
+POINTER_JS = """(e, [mode, from]) => {
+	const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+""" + POINTER_MAKE + """
+	const x0 = +c.dataset.x, y0 = +c.dataset.y, dist = Math.hypot(x - x0, y - y0);
+	const ms = dist < 3 ? 0 : Math.round(Math.min(1100, Math.max(350, 300 + dist * 0.6)));
+	const bend = Math.min(90, dist * 0.2) * (x >= x0 ? -1 : 1);  // the control point, off to one side
+	const qx = (x0 + x) / 2 - (y - y0) / (dist || 1) * bend, qy = (y0 + y) / 2 + (x - x0) / (dist || 1) * bend;
+	c.style.transition = 'none';
+	c.style.transform = `translate(${x}px, ${y}px)`;
 	Object.assign(c.dataset, {x, y});  // where it is, for the zoom to carry it
-	requestAnimationFrame(() => requestAnimationFrame(() => { c.style.transform = `translate(${x}px, ${y}px)`; }));
-	if (click) setTimeout(() => {
+	if (ms) c.animate([...Array(13).keys()].map((i) => {
+		const t = i / 12, u = 1 - t;
+		return {transform: `translate(${u * u * x0 + 2 * u * t * qx + t * t * x}px, ${u * u * y0 + 2 * u * t * qy + t * t * y}px)`};
+	}), {duration: ms, easing: 'cubic-bezier(.45,.05,.35,1)'});
+	if (mode === 'click') setTimeout(() => {
 		const d = document.createElement('div');
 		d.setAttribute('aria-hidden', 'true');
 		Object.assign(d.style, {position: 'fixed', left: (x - 14) + 'px', top: (y - 14) + 'px', width: '28px', height: '28px',
@@ -749,9 +770,27 @@ POINTER_JS = """(e, [click, from]) => {
 		document.documentElement.append(d);
 		requestAnimationFrame(() => requestAnimationFrame(() => { d.style.transform = 'scale(2.2)'; d.style.opacity = '0'; }));
 		setTimeout(() => d.remove(), 1400);
-	}, 450);
-	return [x, y];
+	}, ms);
+	if (mode === 'circle') setTimeout(() => {  // a ring drawn round what was checked, like a presenter's marker
+		const d = document.createElement('div'), pad = 10;
+		d.id = 'ts-circle';
+		d.setAttribute('aria-hidden', 'true');
+		Object.assign(d.style, {position: 'fixed', left: (r.left - pad) + 'px', top: (r.top - pad) + 'px',
+			width: (r.width + 2 * pad) + 'px', height: (r.height + 2 * pad) + 'px', borderRadius: '50%',
+			border: '3px solid #f59e0b', zIndex: 2147483646, pointerEvents: 'none'});
+		document.documentElement.append(d);
+		d.animate([{opacity: 0, transform: 'scale(1.4)'}, {opacity: 1, transform: 'scale(1)'}], {duration: 350, easing: 'ease-out'});
+	}, ms);
+	return [x, y, ms];
 }"""
+# Demo mode keeps the pointer on screen: after a page load, put it back where it was. Returns where it is.
+PARK_JS = """(from) => {
+""" + POINTER_MAKE + """
+	return [+c.dataset.x, +c.dataset.y];
+}"""
+# True the first time a step sees this page (a load or a desk route change): demo mode shows it whole first.
+FRESH_PAGE_JS = "() => { const u = location.pathname + location.search; const f = window.__tsPage !== u; window.__tsPage = u; return f; }"
+
 # Pan and zoom: the page (body) is scaled up around what the step works on, like a screen recording that follows
 # the action, and eased back to 1 for a step with nothing to show. The caption and the pointer live outside the
 # body, so they keep their size. Never zooms under an open dialog: a transformed body would move it.
@@ -770,6 +809,7 @@ ZOOM_JS = """(els, max) => {
 		p.style.transform = `translate(${x}px, ${y}px)`;
 	};
 	const reset = () => {
+		document.documentElement.style.overflow = '';
 		if (!d.tsZoom) return false;
 		b.style.transform = '';
 		delete d.tsZoom; delete d.tsZx; delete d.tsZy;
@@ -789,29 +829,43 @@ ZOOM_JS = """(els, max) => {
 	if (s < 1.15) return reset();  // it already fills the screen
 	const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);  // never show beyond the page's edges
 	const cx = clamp((x1 + x2) / 2, W / (2 * s), W - W / (2 * s)), cy = clamp((y1 + y2) / 2, H / (2 * s), H - H / (2 * s));
-	if (d.tsZoom && Math.abs(s - s0) < 0.05 && Math.hypot(cx - cx0, cy - cy0) < 8) return false;  // already there
+	if (d.tsZoom && Math.abs(s - s0) < 0.05 && Math.hypot(cx - cx0, cy - cy0) < 8) {  // already there
+		document.documentElement.style.overflow = 'clip';
+		return false;
+	}
 	const br = b.getBoundingClientRect(), [bx, by] = un(br.left, br.top);
 	b.style.transformOrigin = `${cx - bx}px ${cy - by}px`;
 	b.style.transform = `translate(${W / 2 - cx}px, ${H / 2 - cy}px) scale(${s})`;
 	Object.assign(d, {tsZoom: s, tsZx: cx, tsZy: cy});
+	// a scaled page is larger than the window: while it is zoomed on a centred target, nothing may scroll it
+	// (Playwright scrolls before a click), or the page would jump away from the drawn pointer
+	document.documentElement.style.overflow = 'clip';
 	follow((u) => [W / 2 + s * (u[0] - cx), H / 2 + s * (u[1] - cy)]);
 	return true;
 }"""
 ZOOM_MAX, ZOOM_MS = 1.8, 750
+DEMO_OVERVIEW_MS, DEMO_TYPE_DELAY_MS = 900, 60  # how long a new page is shown whole; per typed key
 POINTED = {"click", "dblclick", "check", "uncheck", "select", "hover", "fill", "type", "upload"}  # the pointer goes there
 CLICKED = {"click", "dblclick", "check", "uncheck", "select"}
 
 
-def _present(page, title, line, note, target=None, result="", tone="", every=False, pointer=None, click=False):
+def _present(page, title, line, note, target=None, result="", tone="", every=False, pointer=None, click=False,
+		demo=False, circle=False):
 	"""Draw the caption (again after a navigation), the step's result, and outline the step's element(s), zooming
-	in on them (or back out when there is no target). With pointer ([x, y], updated in place) move the drawn pointer to the element; click marks where it lands.
-	Never fails the step."""
+	in on them (or back out when there is no target). With pointer ([x, y], updated in place) move the drawn
+	pointer to the element: a click marks where it lands, in demo mode a check rings what it looked at. Demo mode
+	also keeps the pointer on screen and shows a page whole before zooming into it. Never fails the step."""
 	try:
-		page.evaluate(CAPTION_JS, [title, line, note, result, tone])
+		# with something to show, the result comes once the view and the pointer are on it, as a presenter would say it
+		page.evaluate(CAPTION_JS, [title, line, note, "" if target is not None else result, tone])
 		if target is None:  # nothing to point at: ease back to the whole page
 			if page.evaluate(f"(m) => ({ZOOM_JS})([], m)", ZOOM_MAX):
 				page.wait_for_timeout(ZOOM_MS)
 		else:
+			if demo and page.evaluate(FRESH_PAGE_JS):  # a new page: the whole of it first, then what matters
+				if page.evaluate(f"(m) => ({ZOOM_JS})([], m)", ZOOM_MAX):
+					page.wait_for_timeout(ZOOM_MS)
+				page.wait_for_timeout(DEMO_OVERVIEW_MS)
 			target.first.evaluate(OUTLINE_JS, timeout=1500)
 			if every:
 				target.evaluate_all(OUTLINE_ALL_JS)
@@ -819,10 +873,19 @@ def _present(page, title, line, note, target=None, result="", tone="", every=Fal
 			if moved:
 				page.wait_for_timeout(ZOOM_MS)  # the pointer measures where the element ends up
 			if pointer is not None:
-				pointer[:] = target.first.evaluate(POINTER_JS, [click, pointer], timeout=1500)
-				page.wait_for_timeout(900 if click else 500)  # let the viewer see where it goes before it acts
+				mode = "click" if click else ("circle" if circle else "")
+				x, y, ms = target.first.evaluate(POINTER_JS, [mode, pointer], timeout=1500)
+				pointer[:] = [x, y]
+				page.wait_for_timeout(ms + (450 if click else 200))  # let the viewer see where it goes before it acts
+			if result:
+				page.evaluate(CAPTION_JS, [title, line, note, result, tone])
 	except Exception:
 		pass
+	if demo:
+		try:
+			pointer[:] = page.evaluate(PARK_JS, pointer)
+		except Exception:
+			pass
 
 
 def _observed(target, action):
@@ -867,7 +930,8 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 
 	status, error, trace, video = "Passed", "", None, None
 	with sync_playwright() as pw:
-		present = bool(settings.get("presentation_mode"))
+		demo = bool(settings.get("demo_mode"))  # presentation, played like a person presenting it
+		present = demo or bool(settings.get("presentation_mode"))
 		browser = getattr(pw, settings.get("browser") or "chromium").launch(
 			headless=bool(settings.get("headless", 1)), slow_mo=PRESENT_SLOW_MO_MS if present else 0)
 		total = len(steps)
@@ -928,21 +992,27 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					shown_step = {**step, "selector": result["target"], "value": result.get("value", "")}
 					caption = (settings.get("caption_title") or "", f"Step {no} of {total}: {vocab.sentence(shown_step)}",
 						step.get("note") or "")
+					if demo and step.get("note"):  # an audience reads the plain words, not the selector
+						caption = (caption[0], f"Step {no} of {total}: {step['note']}", "")
 					if step["action"] == "wait" and step.get("note"):  # a held screen: the note is the whole message
 						caption = (caption[0], step["note"], "")
 					_present(page, *caption, page.locator(result["target"]) if step["action"] in OUTLINED else None,
-						pointer=pointer if step["action"] in POINTED else None, click=step["action"] in CLICKED)
+						pointer=pointer if step["action"] in POINTED else None, click=step["action"] in CLICKED, demo=demo)
 				try:
 					fp = _fingerprint(page, step, variables, timeout)
 					if fp is False:  # already waited the full timeout; don't wait again in run_step
 						raise StepError(f"Timed out after {timeout / 1000:.0f}s waiting for {result['target']}")
-					run_step(page, step, variables, settings.get("base_url"), default_timeout, settings.get("login_session"))
+					run_step(page, {**step, "_typed_ms": DEMO_TYPE_DELAY_MS} if demo and step["action"] == "fill" else step,
+						variables, settings.get("base_url"), default_timeout, settings.get("login_session"))
 					if present:  # a navigation wipes the caption; draw it again with what the step saw, then let the viewer read it
 						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
 						seen = _observed(checked, step["action"]) if checked is not None else ""
 						if step["action"] in VALUE_ACTIONS:
 							checked, seen = value_target(page, result["target"])
-						_present(page, *caption, checked, "✓ Passed" + (f": {seen}" if seen else ""), "pass", every=True)
+						if step["action"] in CLICKED and checked is None:
+							page.wait_for_timeout(600)  # the click ring finishes where it landed before the page zooms out
+						_present(page, *caption, checked, "✓ Passed" + (f": {seen}" if seen else ""), "pass", every=True,
+							pointer=pointer if demo and step["action"] not in POINTED else None, demo=demo, circle=True)
 						page.wait_for_timeout(PRESENT_PAUSE_MS)
 					result["status"] = "Passed"
 					if fp:
@@ -970,7 +1040,8 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 							checked, seen = value_target(page, result["target"])
 						words = ("⚠ Known issue: " if is_known else "✗ Failed: ") + _failure_words(msg)
 						_present(page, *caption, checked, words + (f"\n{seen}" if seen and seen not in words else ""),
-							"known" if is_known else "fail", every=True)
+							"known" if is_known else "fail", every=True, pointer=pointer if demo else None, demo=demo,
+							circle=checked is not None)
 						page.wait_for_timeout(PRESENT_PAUSE_MS)
 					shot = _safe_screenshot(page)
 					if healed:
