@@ -20,6 +20,8 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
   so a video makes sense without knowing the test. The caption sits like a subtitle, clear of the player's
   controls, and scales with the page width. The page pans and zooms in on what each step works on (up to 1.8×)
   and eases back out when there is nothing to show; the pointer moves with it.
+- Pan and zoom moves smoothly: it no longer snaps sideways when going from one element to the next, and it eases
+  in and out like a camera.
 - *Hide caption text* (suite setting) records a presentation or demo video without the caption bar; the pointer,
   outlines and zoom still show each step.
 - Demo mode points at Frappe steps too: the field a `set_field` fills, the Save button, the Actions and Create

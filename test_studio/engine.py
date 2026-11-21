@@ -846,7 +846,12 @@ ZOOM_JS = """(els, max) => {
 	const b = document.body, W = innerWidth, H = innerHeight, d = b.dataset;
 	const s0 = +d.tsZoom || 1, cx0 = d.tsZoom ? +d.tsZx : W / 2, cy0 = d.tsZoom ? +d.tsZy : H / 2;
 	const un = (x, y) => [cx0 + (x - W / 2) / s0, cy0 + (y - H / 2) / s0];  // where a point is without the zoom
-	b.style.transition = 'transform .7s cubic-bezier(.3,.7,.4,1)';
+	// one fixed origin: changing transform-origin on a scaled page moves it at once, before the easing starts
+	b.style.transformOrigin = '0 0';
+	b.style.transition = 'transform .9s cubic-bezier(.65,0,.35,1)';
+	// a layer of its own while it moves (smooth frames), dropped at rest so zoomed text is drawn sharp again
+	b.style.willChange = 'transform';
+	clearTimeout(window.__tsZoomRest); window.__tsZoomRest = setTimeout(() => { b.style.willChange = ''; }, 1000);
 	const follow = (to) => {  // the drawn pointer sits outside the body: move it with the page, on the same curve
 		const p = document.getElementById('ts-pointer');
 		if (!p) return;
@@ -883,8 +888,7 @@ ZOOM_JS = """(els, max) => {
 		return false;
 	}
 	const br = b.getBoundingClientRect(), [bx, by] = un(br.left, br.top);
-	b.style.transformOrigin = `${cx - bx}px ${cy - by}px`;
-	b.style.transform = `translate(${W / 2 - cx}px, ${H / 2 - cy}px) scale(${s})`;
+	b.style.transform = `translate(${W / 2 - bx - s * (cx - bx)}px, ${H / 2 - by - s * (cy - by)}px) scale(${s})`;
 	Object.assign(d, {tsZoom: s, tsZx: cx, tsZy: cy});
 	// a scaled page is larger than the window: while it is zoomed on a centred target, nothing may scroll it
 	// (Playwright scrolls before a click), or the page would jump away from the drawn pointer
@@ -892,7 +896,7 @@ ZOOM_JS = """(els, max) => {
 	follow((u) => [W / 2 + s * (u[0] - cx), H / 2 + s * (u[1] - cy)]);
 	return true;
 }"""
-ZOOM_MAX, ZOOM_MS = 1.8, 750
+ZOOM_MAX, ZOOM_MS = 1.8, 950
 DEMO_OVERVIEW_MS, DEMO_TYPE_DELAY_MS = 900, 60  # how long a new page is shown whole; per typed key
 POINTED = {"click", "dblclick", "check", "uncheck", "select", "hover", "fill", "type", "upload"}  # the pointer goes there
 # Demo mode points at what a Frappe step works on: the field it fills, the button or menu it presses.
