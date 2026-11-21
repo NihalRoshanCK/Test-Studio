@@ -6,6 +6,8 @@
 
 <p align="center"><b>Browser tests for Frappe and ERPNext that read like sentences, run in a real browser, and explain themselves when they fail.</b></p>
 
+<p align="center"><a href="https://nihalroshan.com/test-studio">Documentation</a> · source in <a href="docs/">docs/</a>, published to the wiki on every push</p>
+
 <p align="center">
   Frappe v16 · Playwright · Vue 3 · MIT
 </p>
