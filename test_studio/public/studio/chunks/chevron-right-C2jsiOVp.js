@@ -1,4 +1,4 @@
-import{c as o}from"../studio-BazmXuCd.js";/**
+import{c as o}from"../studio-D69is-r0.js";/**
  * @license lucide-vue-next v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.

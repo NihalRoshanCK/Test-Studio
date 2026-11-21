@@ -23,6 +23,7 @@
   "record_video",
   "presentation_mode",
   "demo_mode",
+  "hide_captions",
   "screenshot_each_step",
   "keep_going",
   "read_only",
@@ -124,6 +125,13 @@
    "label": "Demo Mode",
    "depends_on": "record_video",
    "description": "Presentation mode played like a person presenting: the pointer stays on screen and moves along curves, checks are circled, each page is shown whole before zooming in, typing is shown key by key, and the caption reads the step's note."
+  },
+  {
+   "fieldname": "hide_captions",
+   "fieldtype": "Check",
+   "label": "Hide Caption Text",
+   "depends_on": "eval:doc.record_video && (doc.presentation_mode || doc.demo_mode)",
+   "description": "No caption bar in the video: the pointer, outlines and zoom still show each step."
   },
   {
    "fieldname": "screenshot_each_step",
