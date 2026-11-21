@@ -560,31 +560,51 @@ CAPTION_JS = r"""
 OUTLINE_JS = "e => { e.scrollIntoView({block: 'center'}); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '2px'; e.dataset.tsOutline = 1; }"
 # every match of a check, so a count or a value is visible on screen, not only the first one
 OUTLINE_ALL_JS = "es => { es.slice(0, 50).forEach(e => { e.style.outline = '2px solid #f59e0b'; e.style.outlineOffset = '1px'; e.dataset.tsOutline = 1; }); }"
-# video has no mouse pointer: a ring where the click lands, held briefly, then fading
-CLICK_JS = """e => {
-	const r = e.getBoundingClientRect(), d = document.createElement('div');
-	d.setAttribute('aria-hidden', 'true');
-	Object.assign(d.style, {position: 'fixed', left: (r.left + r.width / 2 - 14) + 'px', top: (r.top + r.height / 2 - 14) + 'px',
-		width: '28px', height: '28px', borderRadius: '50%', border: '3px solid #f59e0b', background: 'rgba(245,158,11,.35)',
-		zIndex: 2147483647, pointerEvents: 'none', transition: 'transform .5s .6s, opacity .5s .6s'});
-	document.documentElement.append(d);
-	requestAnimationFrame(() => requestAnimationFrame(() => { d.style.transform = 'scale(2.2)'; d.style.opacity = '0'; }));
-	setTimeout(() => d.remove(), 1400);
+# video has no mouse pointer: draw one that glides to the step's element (from where the last step left it,
+# also across a page load), and for a click a ring where it lands. Returns the new position.
+POINTER_JS = """(e, [click, from]) => {
+	const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+	let c = document.getElementById('ts-pointer');
+	if (!c) {
+		c = document.createElement('div');
+		c.id = 'ts-pointer';
+		c.setAttribute('aria-hidden', 'true');
+		c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11.5-6.6.9 3.9 7.1-2.9 1.5-3.8-7.2L4 20z" '
+			+ 'fill="#111827" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+		Object.assign(c.style, {position: 'fixed', left: '-4px', top: '-2px', zIndex: 2147483647, pointerEvents: 'none',
+			transition: 'transform .45s cubic-bezier(.3,.7,.4,1)', transform: `translate(${from[0]}px, ${from[1]}px)`});
+		document.documentElement.append(c);
+	}
+	requestAnimationFrame(() => requestAnimationFrame(() => { c.style.transform = `translate(${x}px, ${y}px)`; }));
+	if (click) setTimeout(() => {
+		const d = document.createElement('div');
+		d.setAttribute('aria-hidden', 'true');
+		Object.assign(d.style, {position: 'fixed', left: (x - 14) + 'px', top: (y - 14) + 'px', width: '28px', height: '28px',
+			borderRadius: '50%', border: '3px solid #f59e0b', background: 'rgba(245,158,11,.35)', zIndex: 2147483646,
+			pointerEvents: 'none', transition: 'transform .5s .4s, opacity .5s .4s'});
+		document.documentElement.append(d);
+		requestAnimationFrame(() => requestAnimationFrame(() => { d.style.transform = 'scale(2.2)'; d.style.opacity = '0'; }));
+		setTimeout(() => d.remove(), 1400);
+	}, 450);
+	return [x, y];
 }"""
+POINTED = {"click", "dblclick", "check", "uncheck", "select", "hover", "fill", "type", "upload"}  # the pointer goes there
 CLICKED = {"click", "dblclick", "check", "uncheck", "select"}
 
 
-def _present(page, title, line, note, target=None, result="", tone="", every=False, click=False):
-	"""Draw the caption (again after a navigation), the step's result, and outline the step's element(s);
-	mark where a click lands. Never fails the step."""
+def _present(page, title, line, note, target=None, result="", tone="", every=False, pointer=None, click=False):
+	"""Draw the caption (again after a navigation), the step's result, and outline the step's element(s).
+	With pointer ([x, y], updated in place) move the drawn pointer to the element; click marks where it lands.
+	Never fails the step."""
 	try:
 		page.evaluate(CAPTION_JS, [title, line, note, result, tone])
 		if target is not None:
 			target.first.evaluate(OUTLINE_JS, timeout=1500)
 			if every:
 				target.evaluate_all(OUTLINE_ALL_JS)
-			if click:
-				target.first.evaluate(CLICK_JS, timeout=1500)
+			if pointer is not None:
+				pointer[:] = target.first.evaluate(POINTER_JS, [click, pointer], timeout=1500)
+				page.wait_for_timeout(900 if click else 500)  # let the viewer see where it goes before it acts
 	except Exception:
 		pass
 
@@ -661,6 +681,7 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 			ctx.add_cookies([{"name": "sid", "value": session["sid"], "url": resolve_url(settings.get("base_url"), "/")}])
 		page = ctx.new_page()
 		video_t0 = time.monotonic()  # the page's video starts with the page
+		pointer = [size["width"] / 2, size["height"] / 2]  # where the drawn pointer is (presentation mode)
 		stop, skip_row = False, None  # a failed data row skips the rest of that row only
 		default_timeout = settings.get("default_timeout_ms") or 10000
 		try:
@@ -694,7 +715,7 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					if step["action"] == "wait" and step.get("note"):  # a held screen: the note is the whole message
 						caption = (caption[0], step["note"], "")
 					_present(page, *caption, page.locator(result["target"]) if step["action"] in OUTLINED else None,
-						click=step["action"] in CLICKED)
+						pointer=pointer if step["action"] in POINTED else None, click=step["action"] in CLICKED)
 				try:
 					fp = _fingerprint(page, step, variables, timeout)
 					if fp is False:  # already waited the full timeout; don't wait again in run_step

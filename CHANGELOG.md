@@ -8,7 +8,8 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 - Runs with a video show a *video* tag in the Runs list that opens the player.
 - Clicking a step in a run's timeline moves the video to that step (runs recorded from now on).
 - Presentation mode shows each step's result in the caption: what a check found (a count, a text, a value), or
-  why it failed, in green, amber or red. Every match of a check is outlined, and clicks are marked with a ring,
+  why it failed, in green, amber or red. Every match of a check is outlined, a drawn pointer moves to each
+  element the test clicks, hovers or types into, and clicks are marked with a ring,
   so a video makes sense without knowing the test. The caption sits like a subtitle, clear of the player's
   controls, and scales with the page width.
 
