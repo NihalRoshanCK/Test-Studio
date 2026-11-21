@@ -312,7 +312,7 @@ def run_step(page, step, variables, base_url, default_timeout, login=None):
 		case "workflow":
 			frappe_workflow(page, val or sel, timeout)
 		case "expect_status":
-			expect(page.locator(STATUS)).to_contain_text(val or sel, timeout=timeout)
+			expect(page.locator(STATUS).filter(has_text=val or sel).first).to_be_visible(timeout=timeout)
 		case "create_from":
 			frappe_create_from(page, val or sel, timeout)
 		case _:
@@ -477,7 +477,8 @@ def value_target(page, spec):
 	return None, ""
 
 # Frappe keeps previous pages in the DOM (hidden), so every lookup is scoped to what is visible.
-STATUS = ".page-head:visible .page-indicator-pill, .page-head:visible .indicator-pill >> nth=0"
+# A form with a workflow shows two pills: the document status (Draft) and the workflow state (Initiated).
+STATUS = ".page-head:visible .page-indicator-pill, .page-head:visible .indicator-pill"
 ROW_FIELD_RE = re.compile(r"^\s*(.+?)\s*\[\s*(\d+)\s*\]\s*\.\s*(.+?)\s*$")
 
 # Marks the control for `key` (fieldname or label) with data-ts-target, opening its tab / collapsed section.
@@ -583,12 +584,22 @@ def _set_control(page, ctrl, info, value, timeout):
 	page.wait_for_timeout(300)  # client scripts react to the change
 
 
+def _settle(page, timeout):
+	"""Wait until the form's own requests (a Link's fetched values, an item's rates) have come back."""
+	page.wait_for_timeout(250)  # the change event fires its request after the value lands
+	try:
+		page.wait_for_function("() => !(window.frappe?.request?.ajax_count)", timeout=timeout)
+	except Exception:
+		pass  # a slow request is the next step's problem, with a clearer message there
+
+
 def frappe_set_field(page, key, value, timeout):
 	"""key: field label or fieldname, or `items[1].discount_percentage` for a child-table row."""
 	m = ROW_FIELD_RE.match(key or "")
 	if not m:
 		info, ctrl = _find(page, key, None, timeout)
-		return _set_control(page, ctrl, info, value, timeout)
+		_set_control(page, ctrl, info, value, timeout)
+		return _settle(page, timeout)
 	table, idx, field = m.group(1), int(m.group(2)), m.group(3)
 	_info, grid = _find(page, table, None, timeout)
 	rows = grid.locator(".grid-body .grid-row")
@@ -599,13 +610,14 @@ def frappe_set_field(page, key, value, timeout):
 	page.locator(".form-in-grid:visible").first.wait_for(timeout=timeout)
 	info, ctrl = _find(page, field, ".form-in-grid", timeout)
 	_set_control(page, ctrl, info, value, timeout)
+	_settle(page, timeout)
 	page.keyboard.press("Escape")
 	page.locator(".form-in-grid:visible").first.wait_for(state="hidden", timeout=timeout)
 
 
 def _status(page):
 	try:
-		return page.locator(STATUS).inner_text(timeout=500).strip()
+		return " / ".join(t.strip() for t in page.locator(STATUS).all_inner_texts() if t.strip())
 	except Exception:
 		return ""
 
@@ -621,44 +633,78 @@ def _wait_until(page, done, what, timeout):
 			return
 		msg = screen_message(page)
 		if msg and "are you sure" not in msg.lower():
-			raise StepError(f"{what} failed: {msg}")
+			# Frappe marks errors red (orange: warnings); a blue or green notice ("Claim Approved") is information
+			notice = page.locator(".modal.show .modal-header .indicator:is(.blue, .green, .gray)")
+			if not (notice.count() and notice.first.is_visible()):
+				raise StepError(f"{what} failed: {msg}")
+			page.wait_for_timeout(1500)  # readable in the video
+			page.keyboard.press("Escape")
+			continue
 		page.wait_for_timeout(200)
 	raise StepError(f"{what} did not finish in {timeout} ms")
 
 
 def frappe_save(page, timeout):
-	page.keyboard.press("Control+s")
-	_wait_until(page, lambda: "/new-" not in page.url and "Not Saved" not in _status(page), "Save", timeout)
+	saved = lambda: "/new-" not in page.url and "Not Saved" not in _status(page)
+	for _ in range(2):  # a keypress can be lost while a field's dropdown has focus: leave the field, then retry once
+		page.evaluate("() => document.activeElement?.blur()")
+		page.keyboard.press("Control+s")
+		try:
+			return _wait_until(page, saved, "Save", min(timeout, 6000))
+		except StepError as e:
+			if "did not finish" not in str(e):
+				raise
+	_wait_until(page, saved, "Save", timeout)
 
 
 def frappe_workflow(page, action_name, timeout):
 	before = _status(page)
-	page.locator('.page-head:visible button:has-text("Actions")').first.click(timeout=timeout)
 	item = page.locator(f'role=menuitem[name="{action_name}"]')
-	try:
-		item.first.click(timeout=min(timeout, 5000))
-	except Exception:
-		offered = [t.strip() for t in page.locator("[role=menuitem]").all_inner_texts() if t.strip()]
-		page.keyboard.press("Escape")
-		raise StepError(f"Workflow action '{action_name}' is not available here. Offered: {', '.join(offered) or 'none'}") from None
-	yes = page.locator('.modal.show button:has-text("Yes")')
-	page.wait_for_timeout(300)
-	if yes.count() and yes.first.is_visible():
-		yes.first.click()
+	end, offered = time.monotonic() + timeout / 1000, []
+	while True:  # after a previous action the menu is rebuilt a moment later: open it again until it is there
+		page.locator('.page-head:visible button:has-text("Actions")').first.click(timeout=timeout)
+		try:
+			item.first.click(timeout=2500)
+			break
+		except Exception:
+			offered = [t.strip() for t in page.locator("[role=menuitem]").all_inner_texts() if t.strip()]
+			page.keyboard.press("Escape")
+			if time.monotonic() > end:
+				raise StepError(f"Workflow action '{action_name}' is not available here. Offered: {', '.join(offered) or 'none'}") from None
+			page.wait_for_timeout(700)
+	# a confirmation ("Yes") or a dialog with defaults (an approval's amounts): accept it with its main button
+	ok = page.locator('.modal.show button:has-text("Yes"), .modal.show .btn-modal-primary')
+	page.wait_for_timeout(600)
+	if ok.count() and ok.first.is_visible():
+		ok.first.click()
 	_wait_until(page, lambda: _status(page) not in ("", before), f"Workflow '{action_name}'", timeout)
 
 
 def frappe_create_from(page, target, timeout):
 	page.reload(timeout=timeout)  # the Create menu is built on load, not after a workflow change
 	_wait_form(page, timeout)
-	page.locator('.page-head:visible button:has-text("Create")').first.click(timeout=timeout)
 	item = page.locator(f'role=menuitem[name="{target}"]')
-	try:
-		item.first.click(timeout=min(timeout, 5000))
-	except Exception:
-		offered = [t.strip() for t in page.locator("[role=menuitem]").all_inner_texts() if t.strip()]
-		raise StepError(f"'{target}' is not in the Create menu. Offered: {', '.join(offered) or 'none'}") from None
-	page.wait_for_url(re.compile(r"/new-"), timeout=timeout)
+	end = time.monotonic() + timeout / 1000
+	while True:  # a click on a menu that is still being built does nothing: try again until the new form opens
+		page.locator('.page-head:visible button:has-text("Create")').first.click(timeout=timeout)
+		try:
+			item.first.click(timeout=2500)
+		except Exception:
+			offered = [t.strip() for t in page.locator("[role=menuitem]").all_inner_texts() if t.strip()]
+			page.keyboard.press("Escape")
+			if time.monotonic() > end:
+				raise StepError(f"'{target}' is not in the Create menu. Offered: {', '.join(offered) or 'none'}") from None
+			page.wait_for_timeout(700)
+			continue
+		try:
+			page.wait_for_url(re.compile(r"/new-"), timeout=6000)
+			break
+		except Exception:
+			msg = screen_message(page)
+			if msg:
+				raise StepError(f"Create {target} failed: {msg}") from None
+			if time.monotonic() > end:
+				raise StepError(f"Create {target} did not open a new form") from None
 	_wait_form(page, timeout)
 
 
@@ -698,7 +744,7 @@ ASSERT_OUTLINED = {"assert_visible", "assert_text", "assert_value", "assert_coun
 # The caption's words live in data attributes drawn by CSS, so they are not page text: a step's
 # text= selector or assertion can never match the caption itself.
 CAPTION_JS = r"""
-([title, line, note, result, tone]) => {
+([title, line, note, result, tone, bare]) => {
 	let bar = document.getElementById('ts-caption');
 	if (!bar) {
 		const css = document.createElement('style');
@@ -716,6 +762,7 @@ CAPTION_JS = r"""
 		bar.append(res);
 		document.documentElement.append(css, bar);
 	}
+	bar.style.display = bare ? 'none' : '';  // "Hide caption text": only the pointer, outlines and zoom tell the story
 	if (bar.dataset.line !== line) {  // a new step: the last step's outlines would point at the wrong thing
 		document.querySelectorAll('[data-ts-outline]').forEach(e => { e.style.outline = ''; e.removeAttribute('data-ts-outline'); });
 		document.getElementById('ts-circle')?.remove();
@@ -816,7 +863,9 @@ ZOOM_JS = """(els, max) => {
 		follow((u) => u);
 		return true;
 	};
-	if (!els.length || document.querySelector('.modal.show') || els.some((e) => e.closest('.modal'))) return reset();
+	// a sticky or fixed bar (the form's header with Save / Actions) stops sticking inside a scaled page: show it unzoomed
+	const pinned = (e) => { for (; e && e !== b; e = e.parentElement) if (/sticky|fixed/.test(getComputedStyle(e).position)) return true; return false; };
+	if (!els.length || document.querySelector('.modal.show') || els.some((e) => e.closest('.modal') || pinned(e))) return reset();
 	let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
 	for (const e of els.slice(0, 50)) {
 		const r = e.getBoundingClientRect();
@@ -846,18 +895,38 @@ ZOOM_JS = """(els, max) => {
 ZOOM_MAX, ZOOM_MS = 1.8, 750
 DEMO_OVERVIEW_MS, DEMO_TYPE_DELAY_MS = 900, 60  # how long a new page is shown whole; per typed key
 POINTED = {"click", "dblclick", "check", "uncheck", "select", "hover", "fill", "type", "upload"}  # the pointer goes there
+# Demo mode points at what a Frappe step works on: the field it fills, the button or menu it presses.
+FRAPPE_TARGETS = {"save": ".page-head:visible .primary-action", "workflow": '.page-head:visible button:has-text("Actions")',
+	"create_from": '.page-head:visible button:has-text("Create")'}
+
+
+def _frappe_target(page, action, key):
+	"""The element a Frappe step acts on, for the pointer and zoom; None when there is nothing to show."""
+	if action in FRAPPE_TARGETS:
+		return page.locator(FRAPPE_TARGETS[action])
+	if action == "set_field":
+		m = ROW_FIELD_RE.match(key or "")
+		try:  # marks the control (a table row's field: the table) and opens its tab, as the step itself would
+			if page.evaluate(FIND_FIELD_JS, [m.group(1) if m else key, None]):
+				return page.locator("[data-ts-target]")
+		except Exception:
+			pass
+	return None
+
+
+BACKSTAGE = {"store_url", "store_text", "store_value", "wait", "press", "wait_for"}  # bookkeeping a viewer needn't read
 CLICKED = {"click", "dblclick", "check", "uncheck", "select"}
 
 
 def _present(page, title, line, note, target=None, result="", tone="", every=False, pointer=None, click=False,
-		demo=False, circle=False):
+		demo=False, circle=False, bare=False):
 	"""Draw the caption (again after a navigation), the step's result, and outline the step's element(s), zooming
 	in on them (or back out when there is no target). With pointer ([x, y], updated in place) move the drawn
 	pointer to the element: a click marks where it lands, in demo mode a check rings what it looked at. Demo mode
 	also keeps the pointer on screen and shows a page whole before zooming into it. Never fails the step."""
 	try:
 		# with something to show, the result comes once the view and the pointer are on it, as a presenter would say it
-		page.evaluate(CAPTION_JS, [title, line, note, "" if target is not None else result, tone])
+		page.evaluate(CAPTION_JS, [title, line, note, "" if target is not None else result, tone, bare])
 		if target is None:  # nothing to point at: ease back to the whole page
 			if page.evaluate(f"(m) => ({ZOOM_JS})([], m)", ZOOM_MAX):
 				page.wait_for_timeout(ZOOM_MS)
@@ -878,7 +947,7 @@ def _present(page, title, line, note, target=None, result="", tone="", every=Fal
 				pointer[:] = [x, y]
 				page.wait_for_timeout(ms + (450 if click else 200))  # let the viewer see where it goes before it acts
 			if result:
-				page.evaluate(CAPTION_JS, [title, line, note, result, tone])
+				page.evaluate(CAPTION_JS, [title, line, note, result, tone, bare])
 	except Exception:
 		pass
 	if demo:
@@ -896,7 +965,7 @@ def _observed(target, action):
 			return f"Found {n} matching element{'' if n == 1 else 's'}"
 		if action == "assert_value":
 			return f'Value is "{target.first.input_value(timeout=1500)[:120]}"'
-		if action in ("assert_text", "assert_visible", "store_text"):
+		if action in ("assert_text", "assert_visible", "store_text", "expect_status"):
 			text = " ".join(target.first.inner_text(timeout=1500).split())
 			return f'Shows "{text[:120]}"' if text else "Shown on screen"
 	except Exception:
@@ -931,6 +1000,8 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 	status, error, trace, video = "Passed", "", None, None
 	with sync_playwright() as pw:
 		demo = bool(settings.get("demo_mode"))  # presentation, played like a person presenting it
+		last_caption = None
+		bare = bool(settings.get("hide_captions"))
 		present = demo or bool(settings.get("presentation_mode"))
 		browser = getattr(pw, settings.get("browser") or "chromium").launch(
 			headless=bool(settings.get("headless", 1)), slow_mo=PRESENT_SLOW_MO_MS if present else 0)
@@ -994,10 +1065,15 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						step.get("note") or "")
 					if demo and step.get("note"):  # an audience reads the plain words, not the selector
 						caption = (caption[0], f"Step {no} of {total}: {step['note']}", "")
+					elif demo and step["action"] in BACKSTAGE and last_caption:  # nothing to show: keep the story going
+						caption = last_caption
+					last_caption = caption
 					if step["action"] == "wait" and step.get("note"):  # a held screen: the note is the whole message
 						caption = (caption[0], step["note"], "")
-					_present(page, *caption, page.locator(result["target"]) if step["action"] in OUTLINED else None,
-						pointer=pointer if step["action"] in POINTED else None, click=step["action"] in CLICKED, demo=demo)
+					shown = page.locator(result["target"]) if step["action"] in OUTLINED else (
+						_frappe_target(page, step["action"], result["target"]) if demo else None)
+					_present(page, *caption, shown, pointer=pointer if step["action"] in POINTED or shown is not None else None,
+						click=step["action"] in CLICKED or step["action"] in FRAPPE_TARGETS, demo=demo, bare=bare)
 				try:
 					fp = _fingerprint(page, step, variables, timeout)
 					if fp is False:  # already waited the full timeout; don't wait again in run_step
@@ -1006,13 +1082,15 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 						variables, settings.get("base_url"), default_timeout, settings.get("login_session"))
 					if present:  # a navigation wipes the caption; draw it again with what the step saw, then let the viewer read it
 						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
+						if step["action"] == "expect_status":  # the pill that matched
+							checked = page.locator(STATUS).filter(has_text=result.get("value") or result["target"])
 						seen = _observed(checked, step["action"]) if checked is not None else ""
 						if step["action"] in VALUE_ACTIONS:
 							checked, seen = value_target(page, result["target"])
 						if step["action"] in CLICKED and checked is None:
 							page.wait_for_timeout(600)  # the click ring finishes where it landed before the page zooms out
 						_present(page, *caption, checked, "✓ Passed" + (f": {seen}" if seen else ""), "pass", every=True,
-							pointer=pointer if demo and step["action"] not in POINTED else None, demo=demo, circle=True)
+							pointer=pointer if demo and step["action"] not in POINTED else None, demo=demo, circle=True, bare=bare)
 						page.wait_for_timeout(PRESENT_PAUSE_MS)
 					result["status"] = "Passed"
 					if fp:
@@ -1035,13 +1113,15 @@ def run_case(steps, variables, secrets, settings, on_step, live=None):
 					if present and not healed:  # show the viewer what went wrong, on the screen it went wrong on
 						is_known = bool(known and known in msg)
 						checked = page.locator(result["target"]) if step["action"] in ASSERT_OUTLINED else None
+						if step["action"] == "expect_status":
+							checked = page.locator(STATUS)
 						seen = _observed(checked, step["action"]) if checked is not None else ""
 						if step["action"] in VALUE_ACTIONS:
 							checked, seen = value_target(page, result["target"])
 						words = ("⚠ Known issue: " if is_known else "✗ Failed: ") + _failure_words(msg)
 						_present(page, *caption, checked, words + (f"\n{seen}" if seen and seen not in words else ""),
 							"known" if is_known else "fail", every=True, pointer=pointer if demo else None, demo=demo,
-							circle=checked is not None)
+							circle=checked is not None, bare=bare)
 						page.wait_for_timeout(PRESENT_PAUSE_MS)
 					shot = _safe_screenshot(page)
 					if healed:

@@ -20,6 +20,18 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
   so a video makes sense without knowing the test. The caption sits like a subtitle, clear of the player's
   controls, and scales with the page width. The page pans and zooms in on what each step works on (up to 1.8×)
   and eases back out when there is nothing to show; the pointer moves with it.
+- *Hide caption text* (suite setting) records a presentation or demo video without the caption bar; the pointer,
+  outlines and zoom still show each step.
+- Demo mode points at Frappe steps too: the field a `set_field` fills, the Save button, the Actions and Create
+  menus, and the status a check reads. Header buttons are shown with the page unzoomed (a sticky header stops
+  sticking in a scaled page). Bookkeeping steps without a note keep the previous caption.
+- Frappe steps are steadier on real forms:
+  - `set_field` waits for the form's own requests (an item's name, UOM and rates) before the next step.
+  - Status checks and workflow waits read the workflow state pill (Initiated) as well as the document status (Draft).
+  - Workflow and Create menus are reopened until the action appears; menus are built a moment after a load or an action.
+  - Save leaves the current field first and presses Ctrl+S again if nothing happened.
+  - A workflow action that opens a dialog (an approval's amounts) is accepted with its main button.
+  - A blue or green notice ("Claim Approved") is closed and the step goes on; only red or orange dialogs fail it.
 - **Demo mode** (suite setting, with video): the run plays like a person presenting it. The pointer stays on
   screen across page loads and travels along an eased curve; each new page is shown whole before zooming in;
   checks are circled once the pointer reaches them; typing shows key by key; the caption reads each step's
