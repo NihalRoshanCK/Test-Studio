@@ -12,7 +12,7 @@ Everything lives under **/studio**.
 | **Runs** | Every run, with a step timeline, screenshots, a video player, a trace download, and each step's time over the last runs. |
 | **Pipelines** | Suites in stages (smoke, then regression). A failing stage can stop the rest. |
 | **Data checks** | Report-based guards, nightly runs, and a before/after comparison. System Manager only. |
-| **Settings** | Retention of old runs, defaults for new suites, MCP server status. System Manager only. |
+| **Settings** | Retention of old runs, defaults for new suites, browsers and video, MCP server status. System Manager only. |
 
 ![Tests](../images/tests.png)
 ***Tests**: every test with its suite, recent runs and result.*

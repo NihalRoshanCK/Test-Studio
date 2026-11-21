@@ -5,7 +5,8 @@ order: 10
 
 ## Known issues
 
-Some bugs are known and not fixed yet. Put the failure text a step currently fails with in its **Known Failure** field.
+Some bugs are known and not fixed yet. Put the failure text a step currently fails with in its **Known Failure** field,
+or click **Mark as known issue** under the failed step in the run report, which fills it in for you.
 
 - When the step fails with that text, the step and the run are **Known Issue** (amber), not Failed, and the run goes on.
 - When it fails with a **different** message, it is red again.

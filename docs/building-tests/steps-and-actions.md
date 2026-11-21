@@ -17,6 +17,10 @@ The step list shows each step as a sentence (*Set Customer to {{customer}}*, *Ch
 ![Steps in the editor](../images/editor.png)
 *Steps as sentences in the editor. Values in purple come from variables.*
 
+Press <kbd>/</kbd> or **Add step** to pick an action: type to search, or take one from **Most used**. <kbd>↑</kbd> <kbd>↓</kbd>
+move between steps, <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> reorder them, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates one and
+<kbd>Del</kbd> deletes it. A deleted step comes back with **Undo** in the message that appears, or <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
+
 ## Two kinds of actions
 
 **Frappe actions** know the Desk: forms, fields, workflows and statuses. Prefer them, because they keep working when the layout changes.

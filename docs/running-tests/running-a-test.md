@@ -48,6 +48,11 @@ Open any run from **/studio → Runs**. It shows:
 - each step's time over the last runs, and a *slow* flag for steps that used more than 70 % of their timeout;
 - a **trace** download (System Managers only), to open with `npx playwright show-trace` or at trace.playwright.dev.
 
+When a run failed, the header says when the test last passed or that this is a new failure, and offers the next step:
+**Fix step N** opens the editor on the failing step, and **Mark as known issue** copies the error into that step's
+**Known Failure** field (see [Known issues](../building-tests/known-issues-keep-going-and-healing.md)). A passed run
+without screenshots lists its slowest steps.
+
 ![A run report](../images/run-passed.png)
 *A run report. Click a step to see its screenshot; *Video* opens the player.*
 
