@@ -507,7 +507,8 @@ def value_matches(r, op, expected, tol):
 	decimals (12,345.67 matches 12345.6712) or within ± tol; anything else compares as trimmed text."""
 	a, b = r.get("num"), r.get("expected_num")
 	if a is not None and b is not None:
-		eq = abs(a - b) <= float(tol) if tol else abs(round(a, r.get("expected_decimals") or 0) - b) < 1e-9
+		# + 1e-9: in floats 12345.68 - 12345.67 is 0.0100000000002, which must still be within ± 0.01
+		eq = abs(a - b) <= float(tol) + 1e-9 if tol else abs(round(a, r.get("expected_decimals") or 0) - b) < 1e-9
 		return {None: eq, "=": eq, "!=": not eq, ">": a > b and not eq, "<": a < b and not eq,
 			">=": a > b or eq, "<=": a < b or eq}[op]
 	if op in (">", "<", ">=", "<="):

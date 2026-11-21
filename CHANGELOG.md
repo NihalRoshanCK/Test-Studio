@@ -105,6 +105,7 @@ All notable changes to Test Studio. The format follows [Keep a Changelog](https:
 - Desk sidebar and workspace for Test Studio, with an icon for each link and a Test Studio header icon.
 
 ### Fixed
+- A value exactly at the edge of a tolerance (`12,345.68` against `12,345.67 ± 0.01`) passes; float rounding made some fail.
 - `expect_value` compares date fields as the site shows them (`09-12-2026`, like `{{today}}`) as well as in their stored form (`2026-12-09`), and never as numbers. `store_value` keeps a date's stored form, so it still works in filters.
 - The run report names an If step's condition (*If Status should be Open → Yes: run …*) instead of *not set*.
 - A run that lands on the login page fails at once ("Not signed in") instead of waiting out its timeout.
